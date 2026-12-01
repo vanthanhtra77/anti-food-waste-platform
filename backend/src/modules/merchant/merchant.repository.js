@@ -1,0 +1,399 @@
+const { query } = require('../../config/db');
+
+async function findStoreByOwnerUserId(ownerUserId, conn = null) {
+  const sql = `
+    SELECT
+      id,
+      owner_user_id,
+      store_name,
+      address,
+      latitude,
+      longitude,
+      open_time,
+      close_time,
+      cut_off_minutes,
+      approval_status,
+      license_url,
+      created_at
+    FROM stores
+    WHERE owner_user_id = ?
+    ORDER BY id ASC
+    LIMIT 1
+  `;
+
+  if (conn) {
+    const [rows] = await conn.query(sql, [ownerUserId]);
+    return rows[0] || null;
+  }
+  const rows = await query(sql, [ownerUserId]);
+  return rows[0] || null;
+}
+
+async function getStoreOrderKpis(storeId) {
+  const sql = `
+    SELECT
+      COALESCE(SUM(CASE WHEN order_status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed_orders,
+      COALESCE(SUM(CASE WHEN order_status = 'PENDING' THEN 1 ELSE 0 END), 0) AS pending_orders,
+      COALESCE(SUM(CASE WHEN order_status IN (
+        'CANCELLED_BY_CUSTOMER',
+        'CANCELLED_LATE',
+        'CANCELLED_BY_MERCHANT',
+        'CANCELLED_BY_SAFETY'
+      ) THEN 1 ELSE 0 END), 0) AS cancelled_orders,
+      COALESCE(SUM(CASE WHEN order_status = 'EXPIRED' THEN 1 ELSE 0 END), 0) AS expired_orders,
+      COALESCE(SUM(CASE WHEN order_status = 'COMPLETED' AND payment_status = 'PAID_AT_STORE' THEN total_amount ELSE 0 END), 0) AS total_cod_revenue,
+      COALESCE(SUM(CASE WHEN order_status = 'COMPLETED' THEN order_saved_kg ELSE 0 END), 0) AS total_saved_kg
+    FROM orders
+    WHERE store_id = ?
+  `;
+  const rows = await query(sql, [storeId]);
+  return rows[0];
+}
+
+async function getStoreProductKpis(storeId) {
+  const sql = `
+    SELECT
+      COUNT(*) AS total_products,
+      COALESCE(SUM(CASE WHEN status = 'ACTIVE' AND available_stock > 0 AND expiry_time > NOW() THEN 1 ELSE 0 END), 0) AS active_products,
+      COALESCE(SUM(initial_stock), 0) AS total_initial_stock,
+      COALESCE(SUM(available_stock), 0) AS total_available_stock,
+      COALESCE(SUM(reserved_stock), 0) AS total_reserved_stock,
+      COALESCE(SUM(sold_stock), 0) AS total_sold_stock,
+      COALESCE(SUM(expired_unsold_stock), 0) AS total_expired_unsold_stock
+    FROM products
+    WHERE store_id = ?
+  `;
+  const rows = await query(sql, [storeId]);
+  return rows[0];
+}
+
+async function findProductsByStoreId(storeId, statusFilter = null) {
+  const params = [storeId];
+  let statusClause = '';
+
+  if (statusFilter) {
+    if (statusFilter === 'SOLD_OUT') {
+      statusClause = "AND p.status = 'ACTIVE' AND p.available_stock = 0 AND p.reserved_stock = 0";
+    } else {
+      statusClause = 'AND p.status = ?';
+      params.push(statusFilter);
+    }
+  }
+
+  const sql = `
+    SELECT
+      p.id,
+      p.store_id,
+      p.category_id,
+      c.name AS category_name,
+      p.name,
+      p.original_price,
+      p.discount_price,
+      p.unit_weight_kg,
+      p.allergen_info,
+      p.storage_condition,
+      p.expiry_time,
+      p.initial_stock,
+      p.available_stock,
+      p.reserved_stock,
+      p.sold_stock,
+      p.expired_unsold_stock,
+      p.status,
+      p.created_at,
+      p.updated_at
+    FROM products p
+    INNER JOIN categories c ON c.id = p.category_id
+    WHERE p.store_id = ?
+      ${statusClause}
+    ORDER BY p.created_at DESC, p.id DESC
+  `;
+
+  return query(sql, params);
+}
+
+async function findProductByIdWithCategory(productId, conn = null) {
+  const sql = `
+    SELECT
+      p.id,
+      p.store_id,
+      p.category_id,
+      c.name AS category_name,
+      p.name,
+      p.original_price,
+      p.discount_price,
+      p.unit_weight_kg,
+      p.allergen_info,
+      p.storage_condition,
+      p.expiry_time,
+      p.initial_stock,
+      p.available_stock,
+      p.reserved_stock,
+      p.sold_stock,
+      p.expired_unsold_stock,
+      p.status,
+      p.created_at,
+      p.updated_at
+    FROM products p
+    INNER JOIN categories c ON c.id = p.category_id
+    WHERE p.id = ?
+    LIMIT 1
+  `;
+
+  if (conn) {
+    const [rows] = await conn.query(sql, [productId]);
+    return rows[0] || null;
+  }
+  const rows = await query(sql, [productId]);
+  return rows[0] || null;
+}
+
+async function findCategoryById(categoryId, conn = null) {
+  const sql = 'SELECT id, name, is_active FROM categories WHERE id = ? LIMIT 1';
+  if (conn) {
+    const [rows] = await conn.query(sql, [categoryId]);
+    return rows[0] || null;
+  }
+  const rows = await query(sql, [categoryId]);
+  return rows[0] || null;
+}
+
+async function insertProduct(data) {
+  const sql = `
+    INSERT INTO products (
+      store_id,
+      category_id,
+      name,
+      original_price,
+      discount_price,
+      unit_weight_kg,
+      allergen_info,
+      storage_condition,
+      expiry_time,
+      initial_stock,
+      available_stock,
+      reserved_stock,
+      sold_stock,
+      expired_unsold_stock,
+      status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 'ACTIVE')
+  `;
+
+  const result = await query(sql, [
+    data.store_id,
+    data.category_id,
+    data.name,
+    data.original_price,
+    data.discount_price,
+    data.unit_weight_kg,
+    data.allergen_info,
+    data.storage_condition,
+    data.expiry_time,
+    data.initial_stock,
+    data.initial_stock,
+  ]);
+  return Number(result.insertId);
+}
+
+async function lockProductById(conn, productId) {
+  const [rows] = await conn.query('SELECT * FROM products WHERE id = ? FOR UPDATE', [productId]);
+  return rows[0] || null;
+}
+
+async function updateProductInTx(conn, productId, fields, addStock = 0) {
+  const sql = `
+    UPDATE products
+    SET
+      category_id = ?,
+      name = ?,
+      original_price = ?,
+      discount_price = ?,
+      unit_weight_kg = ?,
+      allergen_info = ?,
+      storage_condition = ?,
+      expiry_time = ?,
+      status = ?,
+      initial_stock = initial_stock + ?,
+      available_stock = available_stock + ?
+    WHERE id = ?
+  `;
+
+  await conn.query(sql, [
+    fields.category_id,
+    fields.name,
+    fields.original_price,
+    fields.discount_price,
+    fields.unit_weight_kg,
+    fields.allergen_info,
+    fields.storage_condition,
+    fields.expiry_time,
+    fields.status,
+    addStock,
+    addStock,
+    productId,
+  ]);
+}
+
+async function lockPendingOrdersByProductId(conn, productId) {
+  const [rows] = await conn.query(
+    `SELECT id, order_code, pickup_slot_id, quantity
+     FROM orders
+     WHERE product_id = ? AND order_status = 'PENDING'
+     ORDER BY id ASC
+     FOR UPDATE`,
+    [productId]
+  );
+  return rows;
+}
+
+async function cancelOrdersBySafetyInTx(conn, orderIds, reason) {
+  if (!orderIds.length) return;
+  const placeholders = orderIds.map(() => '?').join(', ');
+  await conn.query(
+    `UPDATE orders
+     SET order_status = 'CANCELLED_BY_SAFETY',
+         payment_status = 'VOIDED',
+         cancel_reason = ?
+     WHERE id IN (${placeholders})`,
+    [reason, ...orderIds]
+  );
+}
+
+async function decrementSlotOrdersInTx(conn, slotDecrementMap) {
+  const slotIds = Array.from(slotDecrementMap.keys()).sort((a, b) => a - b);
+  if (!slotIds.length) return;
+
+  const placeholders = slotIds.map(() => '?').join(', ');
+  await conn.query(
+    `SELECT id FROM pickup_slots WHERE id IN (${placeholders}) ORDER BY id ASC FOR UPDATE`,
+    slotIds
+  );
+
+  for (const slotId of slotIds) {
+    const decrementBy = slotDecrementMap.get(slotId);
+    await conn.query(
+      `UPDATE pickup_slots
+       SET current_orders = GREATEST(current_orders - ?, 0)
+       WHERE id = ?`,
+      [decrementBy, slotId]
+    );
+  }
+}
+
+async function markProductRecalledInTx(conn, productId) {
+  await conn.query(
+    `UPDATE products
+     SET expired_unsold_stock = expired_unsold_stock + available_stock + reserved_stock,
+         available_stock = 0,
+         reserved_stock = 0,
+         status = 'RECALLED'
+     WHERE id = ?`,
+    [productId]
+  );
+}
+
+async function findSlotsByStoreId(storeId, dateFilter = null) {
+  const params = [storeId];
+  let dateClause = 'AND slot_date >= CURDATE()';
+  if (dateFilter) {
+    dateClause = 'AND slot_date = ?';
+    params.push(dateFilter);
+  }
+
+  const sql = `
+    SELECT
+      id,
+      store_id,
+      DATE_FORMAT(slot_date, '%Y-%m-%d') AS slot_date,
+      slot_start,
+      slot_end,
+      max_orders,
+      current_orders
+    FROM pickup_slots
+    WHERE store_id = ?
+      ${dateClause}
+    ORDER BY slot_start ASC, id ASC
+  `;
+  return query(sql, params);
+}
+
+async function findSlotById(slotId, conn = null) {
+  const sql = `
+    SELECT
+      id,
+      store_id,
+      DATE_FORMAT(slot_date, '%Y-%m-%d') AS slot_date,
+      slot_start,
+      slot_end,
+      max_orders,
+      current_orders
+    FROM pickup_slots
+    WHERE id = ?
+    LIMIT 1
+  `;
+  if (conn) {
+    const [rows] = await conn.query(sql, [slotId]);
+    return rows[0] || null;
+  }
+  const rows = await query(sql, [slotId]);
+  return rows[0] || null;
+}
+
+async function insertSlot(data) {
+  const sql = `
+    INSERT INTO pickup_slots (
+      store_id,
+      slot_date,
+      slot_start,
+      slot_end,
+      max_orders,
+      current_orders
+    ) VALUES (?, ?, ?, ?, ?, 0)
+  `;
+  const result = await query(sql, [
+    data.store_id,
+    data.slot_date,
+    data.slot_start,
+    data.slot_end,
+    data.max_orders,
+  ]);
+  return Number(result.insertId);
+}
+
+async function lockSlotById(conn, slotId) {
+  const [rows] = await conn.query('SELECT * FROM pickup_slots WHERE id = ? FOR UPDATE', [slotId]);
+  return rows[0] || null;
+}
+
+async function countOrdersReferencingSlot(conn, slotId) {
+  const [rows] = await conn.query(
+    'SELECT COUNT(*) AS cnt FROM orders WHERE pickup_slot_id = ?',
+    [slotId]
+  );
+  return Number(rows[0].cnt || 0);
+}
+
+async function deleteSlotInTx(conn, slotId) {
+  await conn.query('DELETE FROM pickup_slots WHERE id = ?', [slotId]);
+}
+
+module.exports = {
+  findStoreByOwnerUserId,
+  getStoreOrderKpis,
+  getStoreProductKpis,
+  findProductsByStoreId,
+  findProductByIdWithCategory,
+  findCategoryById,
+  insertProduct,
+  lockProductById,
+  updateProductInTx,
+  lockPendingOrdersByProductId,
+  cancelOrdersBySafetyInTx,
+  decrementSlotOrdersInTx,
+  markProductRecalledInTx,
+  findSlotsByStoreId,
+  findSlotById,
+  insertSlot,
+  lockSlotById,
+  countOrdersReferencingSlot,
+  deleteSlotInTx,
+};
