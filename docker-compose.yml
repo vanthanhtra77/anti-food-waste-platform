@@ -1,0 +1,87 @@
+version: "3.9"
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: afw_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:-tra123}
+      MYSQL_DATABASE: ${DB_NAME:-anti_food_waste_db}
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+07:00
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-ptra123"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: afw_backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      NODE_ENV: production
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:-tra123}
+      DB_NAME: ${DB_NAME:-anti_food_waste_db}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-afw-super-secret-access-key-change-in-prod-2026}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-afw-super-secret-refresh-key-change-in-prod-2026}
+      JWT_ACCESS_EXPIRES: 15m
+      JWT_REFRESH_EXPIRES: 7d
+      QR_HMAC_SECRET: ${QR_HMAC_SECRET:-afw-qr-hmac-sha256-secret-key-at-least-32-chars-2026}
+      CORS_ORIGIN: http://localhost
+      WORKER_ENABLED: "false"
+    ports:
+      - "4000:4000"
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: afw_worker
+    restart: unless-stopped
+    command: ["npm", "run", "worker"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD:-tra123}
+      DB_NAME: ${DB_NAME:-anti_food_waste_db}
+      QR_HMAC_SECRET: ${QR_HMAC_SECRET:-afw-qr-hmac-sha256-secret-key-at-least-32-chars-2026}
+      WORKER_ENABLED: "true"
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: afw_nginx
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend/dist:/usr/share/nginx/html:ro
+
+volumes:
+  mysql_data:
