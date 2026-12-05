@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Banknote,
   Boxes,
@@ -17,12 +17,7 @@ import CheckInScannerTab from '../components/merchant/CheckInScannerTab';
 import InventoryTab from '../components/merchant/InventoryTab';
 import SlotsTab from '../components/merchant/SlotsTab';
 import StoreOrdersTab from '../components/merchant/StoreOrdersTab';
-import {
-  formatCurrency,
-  formatTimeHM,
-  formatWeightKg,
-  STORE_APPROVAL_META,
-} from '../utils/format';
+import { formatCurrency, formatTimeHM, formatWeightKg, STORE_APPROVAL_META } from '../utils/format';
 
 const MERCHANT_TABS = [
   { id: 'scanner', label: 'Quét QR Check-in (2 bước)', Icon: QrCode },
@@ -102,7 +97,9 @@ export default function MerchantPosPage() {
                   {store?.store_name || 'Cổng Thu ngân Merchant POS'}
                 </h1>
                 {store?.approval_status && (
-                  <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${storeMeta.badgeClass}`}>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${storeMeta.badgeClass}`}
+                  >
                     {storeMeta.label}
                   </span>
                 )}
@@ -111,8 +108,8 @@ export default function MerchantPosPage() {
                 {store?.address || 'Hệ thống quản lý quầy thanh lý thực phẩm cận hạn'}
                 {store?.open_time && store?.close_time && (
                   <span className="ml-2 text-emerald-300">
-                    · Giờ mở cửa: {formatTimeHM(store.open_time)}–{formatTimeHM(store.close_time)} (Cut-off{' '}
-                    {store.cut_off_minutes} phút)
+                    · Giờ mở cửa: {formatTimeHM(store.open_time)}–{formatTimeHM(store.close_time)}{' '}
+                    (Cut-off {store.cut_off_minutes} phút)
                   </span>
                 )}
               </p>
@@ -147,7 +144,8 @@ export default function MerchantPosPage() {
               <Clock className="h-4 w-4 text-amber-400" />
             </div>
             <div className="mt-2 text-2xl font-black tabular-nums text-amber-300">
-              {pendingOrdersCount} <span className="text-xs font-semibold text-slate-400">PENDING</span>
+              {pendingOrdersCount}{' '}
+              <span className="text-xs font-semibold text-slate-400">PENDING</span>
             </div>
           </div>
 
@@ -177,9 +175,7 @@ export default function MerchantPosPage() {
 
         {/* 4-State Stock Breakdown Strip (BR-03) */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/25 px-4 py-3 text-xs">
-          <span className="font-bold text-slate-300">
-            Tổng quan Tồn kho 4 Trạng thái (BR-03):
-          </span>
+          <span className="font-bold text-slate-300">Tổng quan Tồn kho 4 Trạng thái (BR-03):</span>
           <div className="flex flex-wrap items-center gap-4 font-mono">
             <span className="text-emerald-300 font-bold">Available: {totalAvail}</span>
             <span className="text-amber-300 font-bold">Reserved: {totalRes}</span>

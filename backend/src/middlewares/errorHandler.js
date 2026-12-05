@@ -34,10 +34,7 @@ function errorHandler(err, req, res, next) {
   if (!(appError instanceof AppError)) {
     // Malformed JSON body
     if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
-      appError = badRequest(
-        'Dữ liệu JSON gửi lên không đúng cú pháp.',
-        ERROR_CODES.INVALID_JSON
-      );
+      appError = badRequest('Dữ liệu JSON gửi lên không đúng cú pháp.', ERROR_CODES.INVALID_JSON);
     } else if (err && err.code === 'ER_DUP_ENTRY') {
       appError = conflict(
         'Dữ liệu bị trùng lặp với bản ghi đã tồn tại trong hệ thống.',
@@ -56,10 +53,7 @@ function errorHandler(err, req, res, next) {
         'Khóa tham chiếu không tồn tại trong hệ thống.',
         ERROR_CODES.VALIDATION_ERROR
       );
-    } else if (
-      err &&
-      (err.code === 'ER_LOCK_DEADLOCK' || err.code === 'ER_LOCK_WAIT_TIMEOUT')
-    ) {
+    } else if (err && (err.code === 'ER_LOCK_DEADLOCK' || err.code === 'ER_LOCK_WAIT_TIMEOUT')) {
       appError = conflict(
         'Hệ thống đang xử lý giao dịch đồng thời trên cùng tài nguyên. Vui lòng thử lại.',
         ERROR_CODES.ORDER_ALREADY_PROCESSED

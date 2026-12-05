@@ -176,7 +176,13 @@ async function reserveOrder(customerId, body = {}) {
       throw unprocessable(
         `Khung giờ nhận hàng #${pickupSlotId} không tồn tại.`,
         'INVALID_PICKUP_SLOT',
-        [{ field: 'pickup_slot_id', reason: 'Không tìm thấy khung giờ', rejected_value: pickupSlotId }]
+        [
+          {
+            field: 'pickup_slot_id',
+            reason: 'Không tìm thấy khung giờ',
+            rejected_value: pickupSlotId,
+          },
+        ]
       );
     }
     const slotEndDate = new Date(slot.slot_end);
@@ -204,7 +210,10 @@ async function reserveOrder(customerId, body = {}) {
     // 4. Lock PRODUCTS row third (Deadlock-free Hierarchy Level 3)
     const product = await ordersRepository.lockProductById(conn, productId);
     if (!product) {
-      throw notFound(`Không tìm thấy sản phẩm với ID #${productId}.`, ERROR_CODES.RESOURCE_NOT_FOUND);
+      throw notFound(
+        `Không tìm thấy sản phẩm với ID #${productId}.`,
+        ERROR_CODES.RESOURCE_NOT_FOUND
+      );
     }
 
     if (Number(slot.store_id) !== Number(product.store_id)) {
@@ -423,9 +432,7 @@ async function cancelOrder(rawOrderId, currentUser, body = {}) {
   }
 
   const reason =
-    typeof body.reason === 'string' && body.reason.trim()
-      ? body.reason.trim().slice(0, 255)
-      : null;
+    typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 255) : null;
 
   return withTransaction(async (conn) => {
     const clock = await ordersRepository.getDbClock(conn);
@@ -522,7 +529,10 @@ async function cancelOrder(rawOrderId, currentUser, body = {}) {
       await ordersRepository.releaseProductStock(conn, product.id, Number(order.quantity), false);
       stockRestoredTo = 'expired_unsold_stock';
     } else {
-      throw forbidden('Vai trò hiện tại không được phép hủy đơn hàng.', ERROR_CODES.RBAC_ACCESS_DENIED);
+      throw forbidden(
+        'Vai trò hiện tại không được phép hủy đơn hàng.',
+        ERROR_CODES.RBAC_ACCESS_DENIED
+      );
     }
 
     await ordersRepository.markOrderCancelled(conn, order.id, newStatus, finalReason);

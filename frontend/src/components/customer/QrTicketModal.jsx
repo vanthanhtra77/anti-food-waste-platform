@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Check,
@@ -43,7 +43,9 @@ export default function QrTicketModal({ ticket, onClose, onRequestCancel }) {
     try {
       await navigator.clipboard.writeText(qrToken);
       setCopied(true);
-      toast.success('Đã sao chép chuỗi qr_token! Bạn có thể dán vào Cổng Thu ngân POS để quét đối soát.');
+      toast.success(
+        'Đã sao chép chuỗi qr_token! Bạn có thể dán vào Cổng Thu ngân POS để quét đối soát.'
+      );
       setTimeout(() => setCopied(false), 2500);
     } catch {
       toast.warning('Trình duyệt không cho phép copy tự động, hãy chọn và sao chép thủ công.');
@@ -92,7 +94,9 @@ export default function QrTicketModal({ ticket, onClose, onRequestCancel }) {
                 </p>
               )}
             </div>
-            <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold ${statusMeta.badgeClass}`}>
+            <span
+              className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-bold ${statusMeta.badgeClass}`}
+            >
               {statusMeta.label}
             </span>
           </div>
@@ -116,7 +120,8 @@ export default function QrTicketModal({ ticket, onClose, onRequestCancel }) {
             )}
 
             <p className="mt-3 text-center text-xs font-medium text-slate-600">
-              Xuất trình mã QR này cho thu ngân quét đối soát 2 bước (BR-08) và thanh toán COD tại quầy.
+              Xuất trình mã QR này cho thu ngân quét đối soát 2 bước (BR-08) và thanh toán COD tại
+              quầy.
             </p>
 
             {/* Copyable QR Token Box for Easy Demo */}
@@ -192,7 +197,9 @@ export default function QrTicketModal({ ticket, onClose, onRequestCancel }) {
               </span>
             </div>
             <div className="border-t border-slate-200 pt-2 flex items-center justify-between">
-              <span className="text-sm font-bold text-slate-800">Tiền mặt COD cần trả tại quầy</span>
+              <span className="text-sm font-bold text-slate-800">
+                Tiền mặt COD cần trả tại quầy
+              </span>
               <span className="text-lg font-black text-eco-700">
                 {formatCurrency(order?.total_amount)}
               </span>

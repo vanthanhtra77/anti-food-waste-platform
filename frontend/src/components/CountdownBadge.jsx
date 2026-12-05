@@ -1,4 +1,3 @@
-import React from 'react';
 import { Clock, Flame } from 'lucide-react';
 import { formatCountdown, getExpiryUrgency, getRemainingSeconds } from '../utils/format';
 

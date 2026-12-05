@@ -43,7 +43,10 @@ export function unwrapPayload(payload) {
 /**
  * Extracts user-friendly Vietnamese message from RFC 7807 ProblemDetails or Axios error.
  */
-export function extractApiError(error, fallback = 'Đã xảy ra lỗi kết nối máy chủ. Vui lòng thử lại.') {
+export function extractApiError(
+  error,
+  fallback = 'Đã xảy ra lỗi kết nối máy chủ. Vui lòng thử lại.'
+) {
   const res = error?.response;
   const data = res?.data;
   if (data && typeof data === 'object') {
@@ -68,7 +71,10 @@ export function extractApiError(error, fallback = 'Đã xảy ra lỗi kết n�
     status: res?.status || 0,
     code: 'NETWORK_ERROR',
     title: 'Network Error',
-    detail: error?.message === 'Network Error' ? 'Không thể kết nối đến Backend API (cổng 4000).' : error?.message || fallback,
+    detail:
+      error?.message === 'Network Error'
+        ? 'Không thể kết nối đến Backend API (cổng 4000).'
+        : error?.message || fallback,
     invalid_params: [],
     raw: null,
   };

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertCircle,
   Banknote,
@@ -157,13 +157,12 @@ export default function CheckInScannerTab({ pendingOrders = [], onHandoverComple
               onChange={(e) => handleQuickPickOrder(e.target.value)}
               className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-eco-600 focus:outline-none"
             >
-              <option value="">
-                -- {pendingWithTokens.length} đơn đang chờ nhận tại quầy --
-              </option>
+              <option value="">-- {pendingWithTokens.length} đơn đang chờ nhận tại quầy --</option>
               {pendingWithTokens.map((o) => (
                 <option key={o.id} value={o.id}>
-                  {o.order_code} · {o.customer_name || 'Khách hàng'} · {o.quantity}× {o.product_name} (
-                  {formatCurrency(o.total_amount)}) {o.qr_token ? '[Có sẵn QR Token]' : ''}
+                  {o.order_code} · {o.customer_name || 'Khách hàng'} · {o.quantity}×{' '}
+                  {o.product_name} ({formatCurrency(o.total_amount)}){' '}
+                  {o.qr_token ? '[Có sẵn QR Token]' : ''}
                 </option>
               ))}
             </select>
@@ -173,7 +172,8 @@ export default function CheckInScannerTab({ pendingOrders = [], onHandoverComple
           <form onSubmit={handleStep1Verify} className="mt-4 space-y-3">
             <div>
               <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                Dán hoặc quét chuỗi <code className="rounded bg-slate-100 px-1">qr_token</code> từ Vé khách hàng
+                Dán hoặc quét chuỗi <code className="rounded bg-slate-100 px-1">qr_token</code> từ
+                Vé khách hàng
               </label>
               <textarea
                 rows={3}
@@ -272,20 +272,26 @@ export default function CheckInScannerTab({ pendingOrders = [], onHandoverComple
                   <User className="h-4 w-4 text-eco-700" />
                   <div>
                     <div className="text-[10px] font-bold uppercase text-slate-400">Khách hàng</div>
-                    <div className="font-extrabold text-slate-900">{order.customer_name || 'Khách hàng'}</div>
+                    <div className="font-extrabold text-slate-900">
+                      {order.customer_name || 'Khách hàng'}
+                    </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Phone className="h-4 w-4 text-eco-700" />
                   <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Số điện thoại</div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Số điện thoại
+                    </div>
                     <div className="font-bold text-slate-800">{order.customer_phone || '—'}</div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <Clock className="h-4 w-4 text-urgent-600" />
                   <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Khung giờ nhận</div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Khung giờ nhận
+                    </div>
                     <div className="font-bold text-slate-800">
                       {order.slot_start && order.slot_end
                         ? `${formatTimeHM(order.slot_start)} — ${formatTimeHM(order.slot_end)}`
@@ -296,8 +302,12 @@ export default function CheckInScannerTab({ pendingOrders = [], onHandoverComple
                 <div className="flex items-center gap-2.5">
                   <Clock className="h-4 w-4 text-slate-500" />
                   <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-400">Hạn chót vé</div>
-                    <div className="font-bold text-slate-800">{formatDateTimeVN(order.expires_at)}</div>
+                    <div className="text-[10px] font-bold uppercase text-slate-400">
+                      Hạn chót vé
+                    </div>
+                    <div className="font-bold text-slate-800">
+                      {formatDateTimeVN(order.expires_at)}
+                    </div>
                   </div>
                 </div>
               </div>

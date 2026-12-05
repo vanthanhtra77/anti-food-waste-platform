@@ -33,11 +33,13 @@ async function listReviews(queryParams = {}) {
   if (queryParams.store_id !== undefined && queryParams.store_id !== '') {
     const parsed = Number(queryParams.store_id);
     if (!Number.isInteger(parsed) || parsed <= 0) {
-      throw badRequest(
-        'Tham số store_id phải là số nguyên dương.',
-        ERROR_CODES.VALIDATION_ERROR,
-        [{ field: 'store_id', reason: 'Phải là số nguyên dương', rejected_value: queryParams.store_id }]
-      );
+      throw badRequest('Tham số store_id phải là số nguyên dương.', ERROR_CODES.VALIDATION_ERROR, [
+        {
+          field: 'store_id',
+          reason: 'Phải là số nguyên dương',
+          rejected_value: queryParams.store_id,
+        },
+      ]);
     }
     storeId = parsed;
   }
@@ -127,7 +129,13 @@ async function createReview(customerId, payload = {}) {
       throw conflict(
         'Đơn hàng này đã được đánh giá trước đó. Mỗi đơn chỉ được đánh giá 1 lần.',
         'REVIEW_ALREADY_EXISTS',
-        [{ field: 'order_id', reason: 'Đã tồn tại đánh giá cho đơn hàng này', rejected_value: orderId }]
+        [
+          {
+            field: 'order_id',
+            reason: 'Đã tồn tại đánh giá cho đơn hàng này',
+            rejected_value: orderId,
+          },
+        ]
       );
     }
 

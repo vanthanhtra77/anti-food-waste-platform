@@ -17,14 +17,12 @@ const router = express.Router();
 function safeMount(targetRouter, mountPath, relativeModulePath) {
   const resolvedBase = path.resolve(__dirname, relativeModulePath);
   const exists =
-    fs.existsSync(`${resolvedBase}.js`) ||
-    fs.existsSync(path.join(resolvedBase, 'index.js'));
+    fs.existsSync(`${resolvedBase}.js`) || fs.existsSync(path.join(resolvedBase, 'index.js'));
 
   if (!exists) {
     return false;
   }
 
-  // eslint-disable-next-line global-require, import/no-dynamic-require
   const moduleRouter = require(relativeModulePath);
   targetRouter.use(mountPath, moduleRouter);
   return true;

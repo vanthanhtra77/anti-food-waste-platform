@@ -153,11 +153,17 @@ export function evaluateCancellationPenalty(slotEndTime, nowMs = getServerNowMs(
  */
 export function getProductImage(product) {
   if (product?.image_url) return product.image_url;
-  const text = `${product?.name || ''} ${product?.category_name || product?.category?.name || ''}`.toLowerCase();
+  const text =
+    `${product?.name || ''} ${product?.category_name || product?.category?.name || ''}`.toLowerCase();
   if (text.includes('croissant')) {
     return 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=700&q=80';
   }
-  if (text.includes('baguette') || text.includes('bánh mì') || text.includes('banh mi') || text.includes('banh ngot')) {
+  if (
+    text.includes('baguette') ||
+    text.includes('bánh mì') ||
+    text.includes('banh mi') ||
+    text.includes('banh ngot')
+  ) {
     return 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=700&q=80';
   }
   if (text.includes('salad')) {
@@ -166,10 +172,20 @@ export function getProductImage(product) {
   if (text.includes('sushi') || text.includes('ca hoi')) {
     return 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?auto=format&fit=crop&w=700&q=80';
   }
-  if (text.includes('com') || text.includes('cơm') || text.includes('ga') || text.includes('teriyaki')) {
+  if (
+    text.includes('com') ||
+    text.includes('cơm') ||
+    text.includes('ga') ||
+    text.includes('teriyaki')
+  ) {
     return 'https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=700&q=80';
   }
-  if (text.includes('tao') || text.includes('táo') || text.includes('trai cay') || text.includes('rau')) {
+  if (
+    text.includes('tao') ||
+    text.includes('táo') ||
+    text.includes('trai cay') ||
+    text.includes('rau')
+  ) {
     return 'https://images.unsplash.com/photo-1610832958506-aa56368176cf?auto=format&fit=crop&w=700&q=80';
   }
   if (text.includes('sua') || text.includes('sữa') || text.includes('milk')) {

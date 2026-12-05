@@ -24,6 +24,7 @@ async function seedDatabase() {
     multipleStatements: true,
     timezone: '+07:00',
     charset: 'utf8mb4',
+    allowPublicKeyRetrieval: true,
   });
 
   try {
@@ -191,7 +192,9 @@ async function seedDatabase() {
     );
 
     // 10. Compute real deterministic HMAC-SHA256 qr_token_hash for ALL orders
-    const [orders] = await conn.query('SELECT id, order_code, store_id FROM orders ORDER BY id ASC');
+    const [orders] = await conn.query(
+      'SELECT id, order_code, store_id FROM orders ORDER BY id ASC'
+    );
     const pendingQrSamples = [];
 
     for (const ord of orders) {
@@ -200,10 +203,7 @@ async function seedDatabase() {
         order_code: ord.order_code,
         store_id: ord.store_id,
       });
-      await conn.query('UPDATE orders SET qr_token_hash = ? WHERE id = ?', [
-        qr_token_hash,
-        ord.id,
-      ]);
+      await conn.query('UPDATE orders SET qr_token_hash = ? WHERE id = ?', [qr_token_hash, ord.id]);
       if (ord.id === 1 || ord.id === 2) {
         pendingQrSamples.push({
           order_id: ord.id,

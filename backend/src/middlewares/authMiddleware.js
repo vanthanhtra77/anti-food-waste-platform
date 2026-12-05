@@ -17,7 +17,8 @@ function decodeUserFromToken(token) {
     email: decoded.email,
     role: decoded.role,
     full_name: decoded.full_name || '',
-    store_id: decoded.store_id !== undefined && decoded.store_id !== null ? Number(decoded.store_id) : null,
+    store_id:
+      decoded.store_id !== undefined && decoded.store_id !== null ? Number(decoded.store_id) : null,
   };
 }
 

@@ -1,18 +1,8 @@
-import React, { useState } from 'react';
-import {
-  AlertTriangle,
-  Edit3,
-  Plus,
-  ShieldAlert,
-  X,
-} from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, Edit3, Plus, ShieldAlert, X } from 'lucide-react';
 import { merchantApi } from '../../api/endpoints';
 import { useToast } from '../../context/ToastContext';
-import {
-  formatCurrency,
-  formatDateTimeVN,
-  toLocalDateTimeInputValue,
-} from '../../utils/format';
+import { formatCurrency, formatDateTimeVN, toLocalDateTimeInputValue } from '../../utils/format';
 
 function ProductFormModal({ product, categories, onClose, onSaved }) {
   const isEdit = Boolean(product);
@@ -263,7 +253,9 @@ function ProductFormModal({ product, categories, onClose, onSaved }) {
 
 function RecallConfirmModal({ product, onClose, onRecalled }) {
   const toast = useToast();
-  const [reason, setReason] = useState('Phát hiện bất thường nhiệt độ tủ bảo quản — thu hồi phòng ngừa ATVSTP');
+  const [reason, setReason] = useState(
+    'Phát hiện bất thường nhiệt độ tủ bảo quản — thu hồi phòng ngừa ATVSTP'
+  );
   const [submitting, setSubmitting] = useState(false);
 
   const handleRecall = async (e) => {
@@ -413,12 +405,13 @@ export default function InventoryTab({ products = [], categories = [], onChanged
               const pctExp = (Number(p.expired_unsold_stock) / total) * 100;
               const isRecalled = p.status === 'RECALLED';
 
-              const statusBadge = {
-                ACTIVE: 'bg-eco-50 text-eco-800 border-eco-200',
-                RECALLED: 'bg-crimson-50 text-crimson-700 border-crimson-200',
-                EXPIRED: 'bg-slate-100 text-slate-600 border-slate-200',
-                HIDDEN: 'bg-amber-50 text-amber-800 border-amber-200',
-              }[p.status] || 'bg-slate-100 text-slate-700 border-slate-200';
+              const statusBadge =
+                {
+                  ACTIVE: 'bg-eco-50 text-eco-800 border-eco-200',
+                  RECALLED: 'bg-crimson-50 text-crimson-700 border-crimson-200',
+                  EXPIRED: 'bg-slate-100 text-slate-600 border-slate-200',
+                  HIDDEN: 'bg-amber-50 text-amber-800 border-amber-200',
+                }[p.status] || 'bg-slate-100 text-slate-700 border-slate-200';
 
               return (
                 <tr key={p.id} className="hover:bg-slate-50/70">
@@ -438,7 +431,9 @@ export default function InventoryTab({ products = [], categories = [], onChanged
                   </td>
 
                   <td className="px-3 py-3.5 align-top">
-                    <span className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${statusBadge}`}>
+                    <span
+                      className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${statusBadge}`}
+                    >
                       {p.status}
                     </span>
                     <div className="mt-1.5 text-[11px] font-medium text-slate-600">
@@ -449,16 +444,26 @@ export default function InventoryTab({ products = [], categories = [], onChanged
                   <td className="px-3 py-3.5 align-top min-w-[270px]">
                     {/* Stacked 4-State Stock Bar */}
                     <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
-                      {pctAvail > 0 && <div style={{ width: `${pctAvail}%` }} className="bg-eco-500" />}
-                      {pctRes > 0 && <div style={{ width: `${pctRes}%` }} className="bg-amber-400" />}
-                      {pctSold > 0 && <div style={{ width: `${pctSold}%` }} className="bg-sky-500" />}
-                      {pctExp > 0 && <div style={{ width: `${pctExp}%` }} className="bg-crimson-500" />}
+                      {pctAvail > 0 && (
+                        <div style={{ width: `${pctAvail}%` }} className="bg-eco-500" />
+                      )}
+                      {pctRes > 0 && (
+                        <div style={{ width: `${pctRes}%` }} className="bg-amber-400" />
+                      )}
+                      {pctSold > 0 && (
+                        <div style={{ width: `${pctSold}%` }} className="bg-sky-500" />
+                      )}
+                      {pctExp > 0 && (
+                        <div style={{ width: `${pctExp}%` }} className="bg-crimson-500" />
+                      )}
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px]">
                       <span className="font-bold text-eco-700">Avail:{p.available_stock}</span>
                       <span className="font-bold text-amber-700">Res:{p.reserved_stock}</span>
                       <span className="font-bold text-sky-700">Sold:{p.sold_stock}</span>
-                      <span className="font-bold text-crimson-700">Exp:{p.expired_unsold_stock}</span>
+                      <span className="font-bold text-crimson-700">
+                        Exp:{p.expired_unsold_stock}
+                      </span>
                       <span className="font-extrabold text-slate-800">= {p.initial_stock}</span>
                     </div>
                   </td>

@@ -86,13 +86,9 @@ async function getNearbyProducts(rawQuery = {}) {
   const invalidParams = [];
 
   const lat =
-    rawQuery.lat !== undefined && rawQuery.lat !== ''
-      ? Number(rawQuery.lat)
-      : DEFAULT_LAT;
+    rawQuery.lat !== undefined && rawQuery.lat !== '' ? Number(rawQuery.lat) : DEFAULT_LAT;
   const lng =
-    rawQuery.lng !== undefined && rawQuery.lng !== ''
-      ? Number(rawQuery.lng)
-      : DEFAULT_LNG;
+    rawQuery.lng !== undefined && rawQuery.lng !== '' ? Number(rawQuery.lng) : DEFAULT_LNG;
   const radius =
     rawQuery.radius !== undefined && rawQuery.radius !== ''
       ? Number(rawQuery.radius)
@@ -144,11 +140,7 @@ async function getNearbyProducts(rawQuery = {}) {
   }
 
   if (invalidParams.length > 0) {
-    throw badRequest(
-      'Tham số tìm kiếm không hợp lệ.',
-      ERROR_CODES.VALIDATION_ERROR,
-      invalidParams
-    );
+    throw badRequest('Tham số tìm kiếm không hợp lệ.', ERROR_CODES.VALIDATION_ERROR, invalidParams);
   }
 
   const searchRaw = rawQuery.search ?? rawQuery.keyword ?? '';
@@ -186,9 +178,7 @@ async function getNearbyProducts(rawQuery = {}) {
   const items = productRows.map((row) => {
     const storeSlots = slotsByStore.get(Number(row.store_id)) || [];
     const productExpiryMs = new Date(row.expiry_time).getTime();
-    const validSlots = storeSlots.filter(
-      (s) => new Date(s.slot_end).getTime() <= productExpiryMs
-    );
+    const validSlots = storeSlots.filter((s) => new Date(s.slot_end).getTime() <= productExpiryMs);
     return formatProductRow(row, validSlots, nowMs);
   });
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { CalendarClock, Plus, Trash2 } from 'lucide-react';
 import { merchantApi } from '../../api/endpoints';
 import { useToast } from '../../context/ToastContext';
@@ -70,7 +70,9 @@ export default function SlotsTab({ slots = [], onChanged }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Bắt đầu (slot_start)</label>
+            <label className="mb-1 block text-xs font-bold text-slate-700">
+              Bắt đầu (slot_start)
+            </label>
             <input
               type="datetime-local"
               required
@@ -81,7 +83,9 @@ export default function SlotsTab({ slots = [], onChanged }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">Kết thúc (slot_end)</label>
+            <label className="mb-1 block text-xs font-bold text-slate-700">
+              Kết thúc (slot_end)
+            </label>
             <input
               type="datetime-local"
               required
@@ -186,11 +190,7 @@ export default function SlotsTab({ slots = [], onChanged }) {
                         <div
                           style={{ width: `${pct}%` }}
                           className={`h-full rounded-full transition-all ${
-                            isFull
-                              ? 'bg-crimson-500'
-                              : pct >= 70
-                                ? 'bg-amber-500'
-                                : 'bg-eco-600'
+                            isFull ? 'bg-crimson-500' : pct >= 70 ? 'bg-amber-500' : 'bg-eco-600'
                           }`}
                         />
                       </div>

@@ -134,10 +134,9 @@ async function releaseProductStock(conn, productId, quantity, restoreToAvailable
  * Increment slot current_orders.
  */
 async function incrementSlotOrders(conn, slotId) {
-  await conn.query(
-    'UPDATE pickup_slots SET current_orders = current_orders + 1 WHERE id = ?',
-    [slotId]
-  );
+  await conn.query('UPDATE pickup_slots SET current_orders = current_orders + 1 WHERE id = ?', [
+    slotId,
+  ]);
 }
 
 /**

@@ -1,11 +1,6 @@
 const { withTransaction } = require('../../config/db');
 const adminRepository = require('./admin.repository');
-const {
-  ERROR_CODES,
-  badRequest,
-  notFound,
-  conflict,
-} = require('../../utils/problemDetails');
+const { ERROR_CODES, badRequest, notFound, conflict } = require('../../utils/problemDetails');
 const { toIsoUtc, getServerClockInfo } = require('../../utils/timeUtils');
 
 const ALLOWED_STORE_STATUS_FILTERS = ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SUSPENDED'];
@@ -49,7 +44,10 @@ function formatStoreRow(row) {
             total_saved_kg: Number(Number(row.total_saved_kg || 0).toFixed(2)),
             total_cod_revenue: Number(Number(row.total_cod_revenue || 0).toFixed(2)),
             review_count: Number(row.review_count || 0),
-            avg_rating: row.avg_rating !== null && row.avg_rating !== undefined ? Number(row.avg_rating) : null,
+            avg_rating:
+              row.avg_rating !== null && row.avg_rating !== undefined
+                ? Number(row.avg_rating)
+                : null,
           }
         : undefined,
   };
@@ -261,20 +259,16 @@ async function createCategory(payload = {}) {
   const isActive = payload.is_active !== undefined ? Boolean(payload.is_active) : true;
 
   if (!name || name.length > 50) {
-    throw badRequest(
-      'Tên danh mục là bắt buộc và tối đa 50 ký tự.',
-      ERROR_CODES.VALIDATION_ERROR,
-      [{ field: 'name', reason: 'Tên danh mục bắt buộc (1-50 ký tự)', rejected_value: payload.name }]
-    );
+    throw badRequest('Tên danh mục là bắt buộc và tối đa 50 ký tự.', ERROR_CODES.VALIDATION_ERROR, [
+      { field: 'name', reason: 'Tên danh mục bắt buộc (1-50 ký tự)', rejected_value: payload.name },
+    ]);
   }
 
   const duplicate = await adminRepository.findCategoryByName(name);
   if (duplicate) {
-    throw conflict(
-      `Danh mục '${name}' đã tồn tại trong hệ thống.`,
-      'CATEGORY_ALREADY_EXISTS',
-      [{ field: 'name', reason: 'Tên danh mục bị trùng lặp', rejected_value: name }]
-    );
+    throw conflict(`Danh mục '${name}' đã tồn tại trong hệ thống.`, 'CATEGORY_ALREADY_EXISTS', [
+      { field: 'name', reason: 'Tên danh mục bị trùng lặp', rejected_value: name },
+    ]);
   }
 
   const categoryId = await adminRepository.insertCategory({
@@ -299,8 +293,7 @@ async function updateCategory(rawCategoryId, payload = {}) {
     throw notFound('Không tìm thấy danh mục yêu cầu.', ERROR_CODES.RESOURCE_NOT_FOUND);
   }
 
-  const nextName =
-    payload.name !== undefined ? String(payload.name).trim() : existing.name;
+  const nextName = payload.name !== undefined ? String(payload.name).trim() : existing.name;
   const nextDescription =
     payload.description !== undefined
       ? payload.description === null
@@ -311,20 +304,16 @@ async function updateCategory(rawCategoryId, payload = {}) {
     payload.is_active !== undefined ? Boolean(payload.is_active) : Boolean(existing.is_active);
 
   if (!nextName || nextName.length > 50) {
-    throw badRequest(
-      'Tên danh mục là bắt buộc và tối đa 50 ký tự.',
-      ERROR_CODES.VALIDATION_ERROR,
-      [{ field: 'name', reason: 'Tên danh mục bắt buộc (1-50 ký tự)', rejected_value: payload.name }]
-    );
+    throw badRequest('Tên danh mục là bắt buộc và tối đa 50 ký tự.', ERROR_CODES.VALIDATION_ERROR, [
+      { field: 'name', reason: 'Tên danh mục bắt buộc (1-50 ký tự)', rejected_value: payload.name },
+    ]);
   }
 
   const duplicate = await adminRepository.findCategoryByName(nextName, categoryId);
   if (duplicate) {
-    throw conflict(
-      `Danh mục '${nextName}' đã tồn tại trong hệ thống.`,
-      'CATEGORY_ALREADY_EXISTS',
-      [{ field: 'name', reason: 'Tên danh mục bị trùng lặp', rejected_value: nextName }]
-    );
+    throw conflict(`Danh mục '${nextName}' đã tồn tại trong hệ thống.`, 'CATEGORY_ALREADY_EXISTS', [
+      { field: 'name', reason: 'Tên danh mục bị trùng lặp', rejected_value: nextName },
+    ]);
   }
 
   await adminRepository.updateCategory(categoryId, {
@@ -432,7 +421,10 @@ async function waivePenalty(adminUserId, rawPenaltyId, payload = {}) {
     // 1. Lock penalty row FOR UPDATE
     const penalty = await adminRepository.lockPenaltyById(conn, penaltyId);
     if (!penalty) {
-      throw notFound('Không tìm thấy bản ghi vi phạm cần miễn giảm.', ERROR_CODES.RESOURCE_NOT_FOUND);
+      throw notFound(
+        'Không tìm thấy bản ghi vi phạm cần miễn giảm.',
+        ERROR_CODES.RESOURCE_NOT_FOUND
+      );
     }
     if (penalty.status !== 'ACTIVE') {
       throw conflict(

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
   CheckCircle2,
@@ -104,9 +104,7 @@ export default function AdminPortalPage() {
   const handleStoreStatus = async (store, nextStatus) => {
     try {
       await adminApi.updateStoreApproval(store.id, nextStatus);
-      toast.success(
-        `Đã cập nhật cửa hàng "${store.store_name}" sang trạng thái ${nextStatus}.`
-      );
+      toast.success(`Đã cập nhật cửa hàng "${store.store_name}" sang trạng thái ${nextStatus}.`);
       await loadAll();
     } catch (err) {
       toast.error(err);
@@ -199,7 +197,8 @@ export default function AdminPortalPage() {
                 Admin Operations & Governance Portal
               </h1>
               <p className="text-xs text-emerald-100/80">
-                Giám sát tác động môi trường toàn nền tảng, kiểm duyệt hồ sơ ATVSTP & xử lý khiếu nại BR-06
+                Giám sát tác động môi trường toàn nền tảng, kiểm duyệt hồ sơ ATVSTP & xử lý khiếu
+                nại BR-06
               </p>
             </div>
           </div>
@@ -221,7 +220,9 @@ export default function AdminPortalPage() {
               <span>Thực phẩm giải cứu</span>
               <Leaf className="h-4 w-4 text-emerald-300" />
             </div>
-            <div className="mt-2 text-2xl font-black tabular-nums">{formatWeightKg(totalSavedKg)}</div>
+            <div className="mt-2 text-2xl font-black tabular-nums">
+              {formatWeightKg(totalSavedKg)}
+            </div>
             <div className="text-[11px] text-emerald-200/80">
               {(totalSavedKg * 2.5).toFixed(2)} kg CO₂e
             </div>
@@ -266,9 +267,7 @@ export default function AdminPortalPage() {
             <div className="mt-2 text-2xl font-black tabular-nums text-rose-300">
               {dashboard?.active_penalties_count ?? activePenaltiesCount}
             </div>
-            <div className="text-[11px] text-rose-200">
-              {lockedCustomers} khách đang bị khóa
-            </div>
+            <div className="text-[11px] text-rose-200">{lockedCustomers} khách đang bị khóa</div>
           </div>
         </div>
 
@@ -329,7 +328,8 @@ export default function AdminPortalPage() {
                 Kiểm duyệt Hồ sơ Cửa hàng Đối tác
               </h2>
               <p className="text-xs text-slate-500">
-                Chỉ cửa hàng có trạng thái <code>APPROVED</code> mới được hiển thị trên bản đồ tìm kiếm khách hàng.
+                Chỉ cửa hàng có trạng thái <code>APPROVED</code> mới được hiển thị trên bản đồ tìm
+                kiếm khách hàng.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -399,7 +399,9 @@ export default function AdminPortalPage() {
                         </div>
                       </td>
                       <td className="px-3 py-3.5 align-top">
-                        <span className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}>
+                        <span
+                          className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
+                        >
                           {meta.label}
                         </span>
                       </td>
@@ -460,7 +462,9 @@ export default function AdminPortalPage() {
                 {catForm.id && (
                   <button
                     type="button"
-                    onClick={() => setCatForm({ id: null, name: '', description: '', is_active: true })}
+                    onClick={() =>
+                      setCatForm({ id: null, name: '', description: '', is_active: true })
+                    }
                     className="text-xs font-bold text-slate-500 hover:text-slate-800"
                   >
                     Hủy sửa
@@ -509,7 +513,9 @@ export default function AdminPortalPage() {
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-eco-700 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-eco-800 disabled:opacity-50"
               >
                 <Plus className="h-4 w-4" />
-                <span>{savingCat ? 'Đang lưu...' : catForm.id ? 'Cập nhật danh mục' : 'Tạo danh mục'}</span>
+                <span>
+                  {savingCat ? 'Đang lưu...' : catForm.id ? 'Cập nhật danh mục' : 'Tạo danh mục'}
+                </span>
               </button>
             </form>
           </div>
@@ -585,7 +591,8 @@ export default function AdminPortalPage() {
                 Nhật ký Chế tài No-Show / Hủy muộn & Miễn giảm phạt (BR-06)
               </h2>
               <p className="text-xs text-slate-500">
-                Khi Admin bấm <strong>Miễn giảm phạt (Waive)</strong> và số lỗi ACTIVE trong 30 ngày của khách giảm xuống &lt; 3, hệ thống tự động gỡ khóa tài khoản ngay lập tức.
+                Khi Admin bấm <strong>Miễn giảm phạt (Waive)</strong> và số lỗi ACTIVE trong 30 ngày
+                của khách giảm xuống &lt; 3, hệ thống tự động gỡ khóa tài khoản ngay lập tức.
               </p>
             </div>
 
@@ -708,7 +715,8 @@ export default function AdminPortalPage() {
                 <div>
                   <h4 className="text-base font-extrabold">Miễn giảm phạt (Waive Penalty)</h4>
                   <p className="text-xs text-emerald-100">
-                    Lỗi #{waivingPenalty.id} · {waivingPenalty.customer_name || waivingPenalty.full_name}
+                    Lỗi #{waivingPenalty.id} ·{' '}
+                    {waivingPenalty.customer_name || waivingPenalty.full_name}
                   </p>
                 </div>
               </div>
@@ -724,8 +732,8 @@ export default function AdminPortalPage() {
             <form onSubmit={handleConfirmWaive} className="p-6 space-y-4">
               <p className="rounded-2xl border border-eco-200 bg-eco-50 p-3.5 text-xs text-eco-900 leading-relaxed">
                 Sau khi chuyển bản ghi sang <code>WAIVED</code>, hệ thống tự động đếm lại số lỗi{' '}
-                <code>ACTIVE</code> trong 30 ngày gần nhất. Nếu còn <strong>&lt; 3 lỗi</strong>,
-                tài khoản khách hàng sẽ được mở khóa (<code>penalty_until = NULL</code>) ngay lập tức.
+                <code>ACTIVE</code> trong 30 ngày gần nhất. Nếu còn <strong>&lt; 3 lỗi</strong>, tài
+                khoản khách hàng sẽ được mở khóa (<code>penalty_until = NULL</code>) ngay lập tức.
               </p>
 
               <div>

@@ -63,8 +63,7 @@ async function processNextExpiredOrder() {
     // 2. Restore reserved_stock safely per BR-03 & ATVSTP rules
     const qty = Number(order.quantity);
     if (product) {
-      const canReturnToShelf =
-        new Date(product.expiry_time) > dbNow && product.status === 'ACTIVE';
+      const canReturnToShelf = new Date(product.expiry_time) > dbNow && product.status === 'ACTIVE';
 
       if (canReturnToShelf) {
         await conn.query(
