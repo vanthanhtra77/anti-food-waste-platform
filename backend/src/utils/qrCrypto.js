@@ -104,7 +104,10 @@ function verifyQrToken(token) {
   const providedBuf = Buffer.from(providedSig.toLowerCase(), 'hex');
   const expectedBuf = Buffer.from(expectedSig, 'hex');
 
-  if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(providedBuf, expectedBuf)
+  ) {
     return { valid: false, reason: 'SIGNATURE_MISMATCH' };
   }
 

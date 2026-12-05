@@ -12,10 +12,7 @@ function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.user) {
       return next(
-        unauthorized(
-          'Bạn cần đăng nhập để truy cập tài nguyên này.',
-          ERROR_CODES.UNAUTHORIZED
-        )
+        unauthorized('Bạn cần đăng nhập để truy cập tài nguyên này.', ERROR_CODES.UNAUTHORIZED)
       );
     }
 
