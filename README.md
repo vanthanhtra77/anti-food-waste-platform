@@ -1,5 +1,9 @@
 # EcoRescue — Hệ thống Bán và Giải cứu Thực phẩm Cận ngày (Anti-Food Waste Platform)
 
+[![CI](https://github.com/vanthanhtra77/anti-food-waste-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/vanthanhtra77/anti-food-waste-platform/actions/workflows/ci.yml)
+
+> **Kho mã nguồn chính thức (GitHub):** https://github.com/vanthanhtra77/anti-food-waste-platform  
+> **Phiên bản phát hành (Release Tag):** [`v1.0.0`](https://github.com/vanthanhtra77/anti-food-waste-platform/releases/tag/v1.0.0)  
 > **Học phần:** Thực hành Chuyên ngành Công nghệ Phần mềm (SEPR)  
 > **Sinh viên thực hiện:** Văn Thanh Trà — **MSV:** `4651050286`  
 > **Giảng viên hướng dẫn:** ThS. Phạm Văn Việt
@@ -16,7 +20,7 @@
   `initial_stock = available_stock + reserved_stock + sold_stock + expired_unsold_stock`.
 - **Thu hồi khẩn cấp ATVSTP (BR-04):** Chuyển ngay sản phẩm sang `RECALLED`, hủy hàng loạt đơn `PENDING` sang `CANCELLED_BY_SAFETY` (0 lỗi phạt cho khách hàng) và chuyển toàn bộ tồn kho chưa bán sang `expired_unsold_stock`.
 - **Ma trận Hủy đơn đa tác nhân (BR-05):** Hủy miễn phí (`NOW <= slot_end - 30m`), hủy muộn (`> slot_end - 30m`, +1 lỗi `LATE_CANCEL`), cửa hàng hủy (`CANCELLED_BY_MERCHANT`).
-- **Quy trình Check-in QR 2 bước chống quét nhầm (BR-07, BR-08):** Bước 1 (`verify-qr`) chỉ xác thực chữ ký HMAC-SHA256 & quyền sở hữu chi nhánh (giữ nguyên `PENDING`); Bước 2 (`confirm-handover`) thu COD và chốt `COMPLETED`.
+- **Quy trình Check-in QR 2 bước chống quét nhầm (BR-07, BR-08):** Bước 1 (`verify-qr`) chỉ xác thực chữ ký HMAC-SHA256 (`crypto.timingSafeEqual`) & quyền sở hữu chi nhánh (giữ nguyên `PENDING`); Bước 2 (`confirm-handover`) thu COD và chốt `COMPLETED`.
 - **Expiration Worker tự động & lũy đẳng (UC-14, BR-06):** Chạy định kỳ mỗi 60 giây với `FOR UPDATE SKIP LOCKED` + `INSERT IGNORE` trên `UNIQUE(order_id)` ở `penalty_logs`; tự động khóa quyền đặt giữ 7 ngày khi đủ 3 vi phạm `ACTIVE` trong 30 ngày và hỗ trợ Admin miễn giảm phạt (`waive`).
 - **Đồng bộ đồng hồ máy chủ (Server Clock Skew):** Mọi response đính kèm header `X-Server-Time` / `X-Server-Timestamp` để đồng bộ đếm ngược phía Frontend.
 - **Chuẩn báo lỗi IETF RFC 7807:** Mọi lỗi nghiệp vụ trả về định dạng `application/problem+json`.
@@ -27,9 +31,17 @@
 
 ```text
 5. lập trình/
+├── .editorconfig                  # Quy chuẩn định dạng tệp thống nhất (UTF-8, LF, 2 spaces)
+├── .prettierrc & .prettierignore  # Cấu hình định dạng mã nguồn Prettier toàn dự án
+├── .github/
+│   ├── pull_request_template.md   # Mẫu Pull Request chuẩn kèm Checklist BR-01..BR-08
+│   └── workflows/ci.yml           # GitHub Actions CI (Lint, Prettier, Vite Build, MySQL 8.0 Jest)
+├── docs/
+│   └── CODING_CONVENTIONS.md      # Chuẩn đặt tên, kiến trúc phân lớp, locking order & review checklist
 ├── database/
 │   └── schema.sql                 # DDL 8 bảng InnoDB (FK, UNIQUE, CHECK BR-03) + baseline seed
 ├── backend/
+│   ├── eslint.config.js           # ESLint v9 flat config (CommonJS, Node/Jest, --max-warnings 0)
 │   ├── src/
 │   │   ├── config/                # env.js, Singleton mysql2/promise pool (db.js)
 │   │   ├── database/              # seed.js (Bcrypt thực + mốc thời gian động theo NOW())
@@ -47,7 +59,9 @@
 │   │   ├── utils/                 # problemDetails, qrCrypto, haversine, timeUtils
 │   │   └── worker/                # expirationWorker.js (SKIP LOCKED 60s cron)
 │   └── tests/                     # 5 bộ Jest + Supertest chạy trực tiếp trên MySQL 8.0
-├── frontend/                      # React 18 + Vite 5 + Tailwind CSS 3 SPA (4 phân hệ)
+├── frontend/
+│   ├── eslint.config.js           # ESLint v9 flat config (ESM, React 18, React Hooks)
+│   └── src/                       # React 18 + Vite 5 + Tailwind CSS 3 SPA (4 phân hệ)
 ├── nginx/nginx.conf               # Reverse proxy cấu hình triển khai Docker
 └── docker-compose.yml             # Cấu hình Docker Compose v2 (tham chiếu triển khai)
 ```
@@ -56,7 +70,7 @@
 
 ## 3. Yêu cầu môi trường (Prerequisites)
 
-- **Node.js:** `v20+` (đã kiểm chứng trên `v24.15.0` & `npm 11.12.1`)
+- **Node.js:** `v20+` (đã kiểm chứng trên `v24.15.0` & `npm 11.12.1`; CI chạy trên Node `22`)
 - **MySQL Server:** `8.0+` (đã kiểm chứng trên `MySQL 8.0.46 InnoDB`, cổng `3306`)
 - **Git:** `2.40+` (đã kiểm chứng trên `Git 2.54.0`)
 
@@ -119,9 +133,35 @@ Mật khẩu chung cho toàn bộ tài khoản mẫu: **`Password@123`**
 
 ---
 
-## 6. Chạy bộ kiểm thử tự động (Automated Integration Tests)
+## 6. Chuẩn lập trình & Công cụ kiểm soát chất lượng (Coding Conventions & CI)
 
-Bộ kiểm thử Jest + Supertest chạy **trực tiếp trên MySQL 8.0 thật** (`anti_food_waste_db`):
+Toàn bộ quy ước kỹ thuật được tài liệu hóa tại [`docs/CODING_CONVENTIONS.md`](docs/CODING_CONVENTIONS.md) và tự động kiểm chứng qua bộ công cụ tĩnh cùng pipeline GitHub Actions (`.github/workflows/ci.yml`):
+
+- **`.editorconfig`**: Chuẩn hóa UTF-8, `LF`, thụt lề 2 dấu cách, cắt khoảng trắng dư cuối dòng.
+- **`.prettierrc`**: `singleQuote: true`, `semi: true`, `tabWidth: 2`, `trailingComma: "es5"`, `printWidth: 100`, `endOfLine: "lf"`.
+- **ESLint v9 Flat Config** (`backend/eslint.config.js`, `frontend/eslint.config.js`): Kiểm soát chặt quy tắc `eqeqeq`, `no-var`, `prefer-const`, React 18 & React Hooks kết hợp `eslint-config-prettier` với ngưỡng **`--max-warnings 0`**.
+- **Mẫu Pull Request** (`.github/pull_request_template.md`): Chuẩn hóa mô tả thay đổi, ánh xạ quy tắc nghiệp vụ `BR-01 .. BR-08` và danh sách kiểm tra Code Review.
+
+### Lệnh kiểm tra chất lượng cục bộ
+
+```powershell
+# Backend (ESLint 0 errors / 0 warnings + Prettier 100%)
+cd backend
+npm run lint
+npm run format:check
+
+# Frontend (ESLint 0 errors / 0 warnings + Prettier 100% + Vite build)
+cd frontend
+npm run lint
+npm run format:check
+npm run build
+```
+
+---
+
+## 7. Chạy bộ kiểm thử tự động (Automated Integration Tests)
+
+Bộ kiểm thử Jest + Supertest chạy **trực tiếp trên MySQL 8.0 thật** (`anti_food_waste_db`), đồng thời được chạy tự động trong job `Backend Integration Tests (MySQL 8.0)` trên GitHub Actions CI:
 
 ```powershell
 cd "backend"
@@ -130,7 +170,7 @@ npm test
 npm run db:seed
 ```
 
-5 bộ kiểm thử bao phủ toàn diện:
+5 bộ kiểm thử (**16/16 test cases PASS**) bao phủ toàn diện:
 1. `tests/01-auth-discovery.test.js` — Health + `X-Server-Time`, Register, Login (3 vai trò), Refresh Rotation, `/users/me`, RBAC 403 RFC 7807, Haversine Discovery & Product Detail.
 2. `tests/02-concurrency-race-condition.test.js` — Bắn đồng thời **10 request `POST /orders/reserve`** vào 1 suất tồn kho cuối cùng (`1x 201 Created`, `9x 409 OUT_OF_STOCK`), `Idempotency-Key` replay, và chặn đơn `PENDING` thứ 3 theo BR-01 (`422`).
 3. `tests/03-cancellation-recall-br03.test.js` — Ma trận hủy BR-05 (miễn phí, hủy muộn +1 lỗi, cửa hàng hủy) & thu hồi khẩn cấp ATVSTP (`CANCELLED_BY_SAFETY`, 0 lỗi khách), bảo toàn BR-03 sau mỗi bước.
@@ -139,7 +179,28 @@ npm run db:seed
 
 ---
 
-## 7. Tham chiếu triển khai Docker Compose v2
+## 8. Quy trình phân nhánh Gitflow & Lịch sử Pull Requests (GitHub)
+
+Kho mã nguồn áp dụng chuẩn **Gitflow** trên GitHub ([`vanthanhtra77/anti-food-waste-platform`](https://github.com/vanthanhtra77/anti-food-waste-platform)) kết hợp **Conventional Commits**:
+- **`main`**: Nhánh phát hành ổn định, gắn nhãn phát hành [`v1.0.0`](https://github.com/vanthanhtra77/anti-food-waste-platform/releases/tag/v1.0.0).
+- **`develop`**: Nhánh tích hợp chính nhận toàn bộ Pull Request từ các nhánh tính năng.
+- **`feature/*`**: 05 nhánh tính năng độc lập (`feature/auth-infra`, `feature/core-orders-worker`, `feature/merchant-admin-reviews`, `feature/frontend-spa`, `feature/testing-conventions-ci`) được giữ nguyên lịch sử merge commit (`--merge`) và đánh giá kỹ thuật (Code Review) trước khi gộp.
+- **`docs/*`**: Nhánh đồng bộ tài liệu báo cáo và bằng chứng kiểm chứng CI/Gitflow.
+
+### Tổng hợp Pull Requests & Code Review trên GitHub
+
+| PR | Nhánh nguồn → đích | Phạm vi chính | Điểm nhấn Code Review đã xác minh | Trạng thái |
+|---|---|---|---|---|
+| [#1](https://github.com/vanthanhtra77/anti-food-waste-platform/pull/1) | `feature/auth-infra` → `develop` | Dual-JWT, HttpOnly Refresh Rotation & RBAC Profile | Bcrypt cost 10, xoay vòng & thu hồi JTI refresh token, `crypto.timingSafeEqual` trong `qrCrypto.js`, chuẩn lỗi RFC 7807 | **MERGED** |
+| [#2](https://github.com/vanthanhtra77/anti-food-waste-platform/pull/2) | `feature/core-orders-worker` → `develop` | Haversine Discovery, Đặt giữ 3 bảng, Hủy BR-05, QR 2 bước & Worker 60s | Thứ tự khóa chuẩn tắc `users → pickup_slots → products`, bảo toàn tồn kho 4 trạng thái BR-03, `verify-qr` chỉ đọc, `SKIP LOCKED` + `UNIQUE(order_id)` | **MERGED** |
+| [#3](https://github.com/vanthanhtra77/anti-food-waste-platform/pull/3) | `feature/merchant-admin-reviews` → `develop` | Kho 4 trạng thái Merchant, Recall BR-04, Slots, Admin & Reviews | Thu hồi ATVSTP `CANCELLED_BY_SAFETY` (0 lỗi khách, dồn kho sang `expired_unsold_stock`), Admin `waive` mở khóa nguyên tử BR-06, tách biệt RBAC | **MERGED** |
+| [#4](https://github.com/vanthanhtra77/anti-food-waste-platform/pull/4) | `feature/frontend-spa` → `develop` | React 18 + Vite 5 + Tailwind SPA (Customer, POS 2 bước, Admin) | Đồng bộ `X-Server-Time` Clock Skew, gắn `Idempotency-Key` khi đặt giữ, UX cảnh báo bước 1 POS chống quét nhầm, tự động refresh JWT | **MERGED** |
+| [#5](https://github.com/vanthanhtra77/anti-food-waste-platform/pull/5) | `feature/testing-conventions-ci` → `develop` | 5 bộ Test MySQL 8.0, ESLint v9, Prettier, Conventions & GitHub Actions CI | Kiểm chứng tranh chấp 10 luồng (`1×201`, `9×409`), ESLint 0 lỗi/0 cảnh báo, Prettier 100%, 3 job CI chạy xanh trên Ubuntu + MySQL 8.0 | **MERGED** |
+| [#6](https://github.com/vanthanhtra77/anti-food-waste-platform/pull/6) | `develop` → `main` | Phát hành chính thức `v1.0.0` (SEPR Stage 5) | Tổng rà soát toàn bộ PR #1–#5, xác minh chất lượng toàn hệ thống & tạo release tag [`v1.0.0`](https://github.com/vanthanhtra77/anti-food-waste-platform/releases/tag/v1.0.0) | **MERGED** |
+
+---
+
+## 9. Tham chiếu triển khai Docker Compose v2
 
 Dự án đi kèm sẵn `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile` và `nginx/nginx.conf` cho môi trường có Docker Desktop / Docker Engine:
 

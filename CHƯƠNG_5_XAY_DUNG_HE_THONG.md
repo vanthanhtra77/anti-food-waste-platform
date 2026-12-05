@@ -3,40 +3,50 @@
 > **Đề tài:** Hệ thống bán và giải cứu thực phẩm cận ngày (Anti-Food Waste Platform — EcoRescue)  
 > **Học phần:** Thực hành Chuyên ngành Công nghệ Phần mềm (SEPR)  
 > **Sinh viên thực hiện:** Văn Thanh Trà — **MSV:** 4651050286  
-> **Giảng viên hướng dẫn:** ThS. Phạm Văn Việt
+> **Giảng viên hướng dẫn:** ThS. Phạm Văn Việt  
+> **Kho mã nguồn (GitHub):** https://github.com/vanthanhtra77/anti-food-waste-platform (Release `v1.0.0`)
 
 ---
 
 ## 5.1. Môi trường phát triển
 
-Hệ thống được xây dựng, vận hành và kiểm thử hoàn toàn trên môi trường bản địa (Native Windows + Node.js + MySQL 8.0 InnoDB), đồng thời chuẩn bị sẵn cấu hình Docker Compose v2 và Nginx Reverse Proxy để sẵn sàng đóng gói triển khai. Bảng 5.1 tổng hợp các thông số phiên bản phần mềm và công cụ đã được xác minh trực tiếp trên máy phát triển.
+Hệ thống được xây dựng, vận hành và kiểm thử trực tiếp trên môi trường bản địa (Native Windows + Node.js + MySQL 8.0 InnoDB), đồng thời chuẩn hóa kiểm soát chất lượng mã nguồn bằng ESLint v9, Prettier, EditorConfig và tích hợp liên tục trên GitHub Actions CI (Ubuntu + MySQL 8.0 service container) cùng cấu hình Docker Compose v2 / Nginx Reverse Proxy. Bảng 5.1 tổng hợp các thông số phiên bản phần mềm và công cụ đã được xác minh thực tế.
 
 | STT | Hạng mục | Công nghệ / Công cụ | Phiên bản thực tế | Vai trò trong dự án |
 |---|---|---|---|---|
 | 1 | Hệ điều hành & Shell | Windows 10/11 (PowerShell) | Windows x64 | Môi trường phát triển và chạy kiểm thử tích hợp bản địa |
-| 2 | Môi trường Runtime | Node.js & npm | `v24.15.0` / `npm 11.12.1` | Thực thi Backend API, Expiration Worker và build Frontend |
-| 3 | Backend Framework | Express.js (CommonJS) | `4.22.3` | Xây dựng RESTful API chuẩn `/api/v1` và chuỗi Middleware |
+| 2 | Môi trường Runtime | Node.js & npm | `v24.15.0` / `npm 11.12.1` | Thực thi Backend API, Expiration Worker và build Frontend (CI dùng Node `22`) |
+| 3 | Backend Framework | Express.js (CommonJS) | `4.21.2` (`4.22.3` resolved) | Xây dựng RESTful API chuẩn `/api/v1` và chuỗi Middleware |
 | 4 | Hệ quản trị CSDL | MySQL Server (InnoDB) | `8.0.46` | Lưu trữ 8 bảng dữ liệu, ACID transaction, `CHECK` BR-03, `SKIP LOCKED` |
-| 5 | Driver CSDL | `mysql2` (Promise Pool) | `3.26.0` | Kết nối CSDL, Prepared Statements chống SQL Injection |
-| 6 | Bảo mật & Xác thực | `bcryptjs`, `jsonwebtoken`, `helmet`, `cookie-parser` | `2.4.3` / `9.0.3` / `8.x` | Băm mật khẩu Bcrypt (cost 10), Dual JWT & HttpOnly Cookie, HMAC-SHA256 (`crypto`) |
+| 5 | Driver CSDL | `mysql2` (Promise Pool) | `3.11.5` (`3.26.0` resolved) | Kết nối CSDL, Prepared Statements chống SQL Injection |
+| 6 | Bảo mật & Xác thực | `bcryptjs`, `jsonwebtoken`, `helmet`, `cookie-parser` | `2.4.3` / `9.0.2` / `8.0.0` | Băm mật khẩu Bcrypt (cost 10), Dual JWT & HttpOnly Cookie, HMAC-SHA256 (`crypto`) |
 | 7 | Tác vụ nền | `node-cron` | `3.0.3` | Lập lịch Expiration Worker quét đơn quá hạn mỗi 60 giây |
-| 8 | Frontend SPA | React + Vite + Tailwind CSS | `18.3.1` / `5.4.21` / `3.4.19` | Xây dựng giao diện 4 phân hệ (Khách hàng, POS Merchant, Admin, Auth) |
-| 9 | HTTP Client & QR UI | `axios`, `react-router-dom`, `qrcode.react`, `lucide-react` | `1.21.1` / `6.30.6` / `4.2.0` | Interceptors tự động refresh JWT, đồng bộ Clock Skew, sinh mã QR thật |
-| 10 | Kiểm thử tự động | Jest + Supertest | `29.7.0` / `7.3.2` | Kiểm thử tích hợp End-to-End trực tiếp trên MySQL 8.0.46 |
-| 11 | Quản lý mã nguồn & IDE | Git, VS Code / Antigravity | `Git 2.54.0` | Quản lý phiên bản theo Conventional Commits, soạn thảo & gỡ lỗi |
+| 8 | Frontend SPA | React + Vite + Tailwind CSS | `18.3.1` / `5.4.11` (`5.4.21`) / `3.4.17` | Xây dựng giao diện 4 phân hệ (Khách hàng, POS Merchant, Admin, Auth) |
+| 9 | HTTP Client & QR UI | `axios`, `react-router-dom`, `qrcode.react`, `lucide-react` | `1.7.9` / `6.28.0` / `4.2.0` | Interceptors tự động refresh JWT, đồng bộ Clock Skew, sinh mã QR thật |
+| 10 | Kiểm thử tự động | Jest + Supertest | `29.7.0` / `7.0.0` | Kiểm thử tích hợp End-to-End trực tiếp trên MySQL 8.0.46 |
+| 11 | Chuẩn mã & Phân tích tĩnh | ESLint v9 (Flat Config), Prettier, EditorConfig | `9.39.5` / `3.10.2` | Kiểm tra chuẩn lập trình (`--max-warnings 0`), định dạng mã thống nhất, tích hợp `eslint-config-prettier` |
+| 12 | Quản lý mã nguồn & CI/CD | Git, GitHub, GitHub CLI (`gh`), GitHub Actions | `Git 2.54.0` | Quản lý phiên bản Gitflow, Pull Request + Code Review và chạy CI tự động |
 
-*Bảng 5.1. Môi trường và các phiên bản công nghệ sử dụng trong giai đoạn xây dựng hệ thống.*
+*Bảng 5.1. Môi trường phát triển, công cụ chuẩn hóa mã nguồn và CI/CD đã xác minh.*
 
 ---
 
 ## 5.2. Cấu trúc mã nguồn
 
-Toàn bộ mã nguồn giai đoạn lập trình được tổ chức tách biệt rõ ràng theo mô hình Monorepo 3 tầng chính (`database/`, `backend/`, `frontend/`) kết hợp cấu hình hạ tầng (`nginx/`, `docker-compose.yml`) tại thư mục `5. lập trình/`:
+Toàn bộ mã nguồn giai đoạn lập trình được tổ chức tách biệt rõ ràng theo mô hình Monorepo 3 tầng chính (`database/`, `backend/`, `frontend/`), đi kèm bộ cấu hình chuẩn lập trình & quản trị quy trình (`.editorconfig`, `.prettierrc`, `docs/CODING_CONVENTIONS.md`, `.github/`) và cấu hình hạ tầng (`nginx/`, `docker-compose.yml`) tại thư mục `5. lập trình/`:
 
 ```text
 5. lập trình/
 ├── .gitignore                                # Loại trừ node_modules/, dist/, .env, coverage/
-├── README.md                                 # Hướng dẫn cài đặt, tài khoản demo và chạy kiểm thử
+├── .editorconfig                             # Quy chuẩn editor chung (UTF-8, LF, 2 spaces, trim whitespace)
+├── .prettierrc & .prettierignore             # Cấu hình Prettier thống nhất toàn kho mã nguồn
+├── .github/
+│   ├── pull_request_template.md              # Mẫu Pull Request kèm Checklist BR-01..BR-08 & Code Review
+│   └── workflows/
+│       └── ci.yml                            # GitHub Actions CI: Lint, Prettier, Vite Build & MySQL 8.0 Tests
+├── docs/
+│   └── CODING_CONVENTIONS.md                 # Chuẩn đặt tên, kiến trúc 4 lớp, locking order & review checklist
+├── README.md                                 # Hướng dẫn cài đặt, CI badge, tài khoản demo, kiểm thử & PR table
 ├── docker-compose.yml                        # Cấu hình tham chiếu Docker Compose v2 (MySQL, API, Worker, Nginx)
 ├── nginx/
 │   └── nginx.conf                            # Reverse proxy phân tuyến /api/v1 và static SPA
@@ -45,7 +55,8 @@ Toàn bộ mã nguồn giai đoạn lập trình được tổ chức tách bi�
 ├── backend/
 │   ├── Dockerfile                            # Image Node.js cho Backend & Worker
 │   ├── .env.example                          # Mẫu biến môi trường (DB, JWT secrets, QR_HMAC_SECRET)
-│   ├── package.json                          # Scripts: start, dev, worker, db:seed, test
+│   ├── eslint.config.js                      # ESLint v9 Flat Config (CommonJS, Node/Jest, --max-warnings 0)
+│   ├── package.json                          # Scripts: start, dev, worker, db:seed, test, lint, format:check
 │   ├── src/
 │   │   ├── app.js                            # Cấu hình Express, CORS, Helmet, ServerTime, v1Router, ErrorHandler
 │   │   ├── server.js                         # Khởi động HTTP Server (cổng 4000) & Expiration Worker
@@ -87,6 +98,7 @@ Toàn bộ mã nguồn giai đoạn lập trình được tổ chức tách bi�
 │       └── 05-worker-idempotency-admin.test.js
 └── frontend/
     ├── Dockerfile & vite.config.js           # Cấu hình build Vite & proxy /api -> 127.0.0.1:4000
+    ├── eslint.config.js                      # ESLint v9 Flat Config (ESM, React 18, React Hooks)
     ├── tailwind.config.js                    # Bảng màu chủ đạo Eco-Green (#1B5E20), Urgent Amber, Crimson
     └── src/
         ├── api/
@@ -101,7 +113,7 @@ Toàn bộ mã nguồn giai đoạn lập trình được tổ chức tách bi�
 
 Bảng 5.2 tóm tắt trách nhiệm của các phân hệ chính trong kiến trúc mã nguồn.
 
-| Phân hệ / Thư mục | Vai trò chính | Quy tắc nghiệp vụ đảm nhận |
+| Phân hệ / Thư mục | Vai trò chính | Quy tắc nghiệp vụ / Chuẩn đảm nhận |
 |---|---|---|
 | `database/schema.sql` & `seed.js` | Định nghĩa 8 bảng chuẩn hóa InnoDB, ràng buộc khóa ngoại/CHECK và khởi tạo dữ liệu mẫu động | BR-03 (4-state stock), BR-06 (`UNIQUE order_id`) |
 | `backend/src/modules/auth` | Xác thực Dual JWT, xoay vòng Refresh Token (chống replay) và hồ sơ thống kê người dùng | RBAC (`CUSTOMER`, `MERCHANT`, `ADMIN`) |
@@ -112,8 +124,9 @@ Bảng 5.2 tóm tắt trách nhiệm của các phân hệ chính trong kiến t
 | `backend/src/modules/admin` | Giám sát tác động môi trường toàn sàn, phê duyệt cửa hàng, CRUD danh mục, miễn giảm phạt (`waive`) | BR-06, Quản trị hệ thống |
 | `backend/src/worker` | Tiến trình chạy định kỳ 60s thu hồi đơn No-Show và lô hàng quá hạn mà không khóa giao dịch POS | UC-14, BR-03, BR-06 |
 | `frontend/src` | Ứng dụng SPA phản hồi thời gian thực: bản đồ/lọc GPS, modal đặt giữ 3 bước, vé QR thật, POS 2 bước & Admin Portal | Đồng bộ Clock Skew, UX chống quét nhầm |
+| `docs/CODING_CONVENTIONS.md`, `.github/*`, ESLint/Prettier | Chuẩn hóa quy ước lập trình, mẫu Pull Request, phân tích tĩnh (`--max-warnings 0`) và pipeline CI tự động | Coding Standards, Gitflow, Quality Gates |
 
-*Bảng 5.2. Trách nhiệm các module chính trong hệ thống.*
+*Bảng 5.2. Trách nhiệm các module chính và tầng quản trị chất lượng trong hệ thống.*
 
 ---
 
@@ -223,9 +236,9 @@ Trên Frontend SPA (`frontend/src/api/client.js`, `frontend/src/utils/format.js`
 
 Tại Cổng Thu ngân POS (`CheckInScannerTab.jsx`), sau Bước 1 quét QR thành công, giao diện hiển thị dải cảnh báo màu hổ phách *"Trạng thái vẫn là PENDING — Chưa hoàn tất (Chống quét nhầm)"*, nổi bật số tiền mặt COD cần thu và chỉ hoàn tất đơn khi thu ngân chủ động nhấn nút Bước 2 *"Xác nhận Đã thu tiền COD & Bàn giao"*.
 
-### 5.3.6. Kết quả chạy kiểm thử tích hợp tự động trên MySQL 8.0.46 thật
+### 5.3.6. Kết quả chạy kiểm thử tích hợp tự động trên MySQL 8.0.46 & GitHub Actions CI
 
-Toàn bộ các luồng nghiệp vụ trọng yếu đã được kiểm chứng bằng 5 bộ kiểm thử tự động Jest + Supertest (`npm test` -> `jest --runInBand --forceExit`) kết nối trực tiếp tới MySQL 8.0.46 (`anti_food_waste_db`). Kết quả thực thi đạt **100% PASS (5/5 suites, 16/16 test cases, 0 lỗi)** trong **28,175 giây** (Bảng 5.3), đồng thời bản build sản xuất Frontend (`npm run build` / Vite 5.4.21) hoàn tất thành công sau **2,39 giây** với 0 lỗi.
+Toàn bộ các luồng nghiệp vụ trọng yếu đã được kiểm chứng bằng 5 bộ kiểm thử tự động Jest + Supertest (`npm test` -> `jest --runInBand --forceExit`) kết nối trực tiếp tới MySQL 8.0.46 bản địa (`anti_food_waste_db`) và tự động chạy lại trên dịch vụ `mysql:8.0` của GitHub Actions CI. Kết quả thực thi đạt **100% PASS (5/5 suites, 16/16 test cases, 0 lỗi)**, đồng thời ESLint v9 (`0 errors, 0 warnings`), Prettier (`100% formatted`) và bản build sản xuất Frontend Vite (`0 errors`) đều vượt qua hoàn toàn (Bảng 5.3).
 
 | STT | Bộ kiểm thử (Test Suite) | Số Test Cases | Trọng tâm xác minh kỹ thuật | Kết quả |
 |---|---|---|---|---|
@@ -234,9 +247,9 @@ Toàn bộ các luồng nghiệp vụ trọng yếu đã được kiểm chứng
 | 3 | `03-cancellation-recall-br03.test.js` | 4 | Ma trận BR-05 (hủy miễn phí 0 lỗi, hủy muộn +1 `LATE_CANCEL`, cửa hàng hủy sang phế phẩm) & Thu hồi khẩn cấp ATVSTP (`CANCELLED_BY_SAFETY`, 0 lỗi khách) + bảo toàn BR-03 | **4/4 PASS** |
 | 4 | `04-qr-checkin-security.test.js` | 1 | Chặn chữ ký HMAC giả (`401`), chặn quét khác chi nhánh (`403 STORE_MISMATCH`), Bước 1 giữ `PENDING`, Bước 2 chốt `COMPLETED`/`PAID_AT_STORE`/`order_saved_kg`, chặn quét lại (`409`), Review (`201` / trùng `409`) | **1/1 PASS** |
 | 5 | `05-worker-idempotency-admin.test.js` | 3 | Chạy `runExpirationCycle()` **2 lần liên tiếp** chứng minh lũy đẳng (đúng 1 dòng `NO_SHOW`), khóa 7 ngày ở lỗi thứ 3 (`403`), Admin `waive` mở khóa tức thời (`penalty_until = NULL`), duyệt Store #5 | **3/3 PASS** |
-| **Tổng** | **5 Test Suites (Real MySQL 8.0.46)** | **16** | **Bao phủ toàn diện BR-01 .. BR-08 & UC-01 .. UC-15** | **16/16 PASS (100%)** |
+| **Tổng** | **5 Test Suites (Real MySQL 8.0.46 & CI)** | **16** | **Bao phủ toàn diện BR-01 .. BR-08 & UC-01 .. UC-15** | **16/16 PASS (100%)** |
 
-*Bảng 5.3. Tổng hợp kết quả kiểm thử tự động trên MySQL 8.0.46.*
+*Bảng 5.3. Tổng hợp kết quả kiểm thử tự động trên MySQL 8.0.46 và GitHub Actions CI.*
 
 ---
 
@@ -260,36 +273,82 @@ Trong quá trình hiện thực, hệ thống áp dụng nhất quán các mẫu
 
 ## 5.5. Quản lý mã nguồn
 
-### 5.5.1. Quy trình làm việc với Git cho dự án cá nhân
+### 5.5.1. Kho lưu trữ GitHub chính thức & Mô hình phân nhánh Gitflow
 
-Do đề tài được thực hiện độc lập bởi một sinh viên (Văn Thanh Trà — MSV `4651050286`), quy trình quản lý mã nguồn sử dụng **Git 2.54.0** theo mô hình **Trunk-based Development** trên nhánh chính `main`, kết hợp chia nhỏ các lần commit theo từng lớp kiến trúc và chuẩn đặt tên **Conventional Commits** (`<type>(<scope>): <mô tả ngắn gọn>`):
-- `chore(infra)`: Khởi tạo khung dự án, lược đồ CSDL `schema.sql`, cấu hình kết nối, tiện ích nền và Docker/Nginx.
-- `feat(<module>)`: Hiện thực từng khối tính năng hoàn chỉnh (`auth`, `core`, `mgmt`, `frontend`).
-- `test(integration)`: Bổ sung bộ kiểm thử tích hợp tự động trên CSDL thật.
-- `docs(<scope>)`: Tài liệu hướng dẫn `README.md` và báo cáo Chương 5.
+Toàn bộ mã nguồn dự án được quản lý tập trung trên nền tảng GitHub với đầy đủ lịch sử nhánh, Pull Request, đánh giá mã nguồn (Code Review), nhãn phát hành (Release Tag) và pipeline kiểm thử tự động CI:
 
-### 5.5.2. Kỷ luật vệ sinh kho mã nguồn (`.gitignore`) và tự rà soát (Self-Review Checklist)
+- **Kho lưu trữ GitHub chính thức:** https://github.com/vanthanhtra77/anti-food-waste-platform
+- **Nhãn phát hành chính thức (Release Tag):** `v1.0.0` (https://github.com/vanthanhtra77/anti-food-waste-platform/releases/tag/v1.0.0)
+- **Chiến lược phân nhánh Gitflow** (kết hợp chuẩn **Conventional Commits** `<type>(<scope>): <summary>`):
+  - `main`: Nhánh phát hành ổn định, chỉ nhận mã nguồn đã qua rà soát và kiểm thử tự động thông qua Pull Request từ `develop` (hoặc nhánh tài liệu `docs/*`).
+  - `develop`: Nhánh tích hợp chính nhận toàn bộ các nhánh tính năng qua Pull Request kèm merge commit (`--merge`) để bảo toàn cấu trúc đồ thị nhánh.
+  - `feature/*`: 05 nhánh tính năng độc lập theo từng phân hệ nghiệp vụ (`feature/auth-infra`, `feature/core-orders-worker`, `feature/merchant-admin-reviews`, `feature/frontend-spa`, `feature/testing-conventions-ci`).
+  - `docs/*`: Nhánh cập nhật tài liệu, báo cáo Chương 5 và đồng bộ minh chứng GitHub/CI (`docs/sync-chapter5-github-evidence`).
 
-Tệp `.gitignore` tại thư mục gốc loại trừ nghiêm ngặt toàn bộ tệp nhạy cảm và tệp sinh tự động (`node_modules/`, `frontend/dist/`, `backend/dist/`, `.env`, `backend/.env`, `coverage/`, `*.log`, `.vscode/`, `.idea/`), tuyệt đối không đưa thông tin mật khẩu CSDL hay khóa bí mật JWT/HMAC vào lịch sử Git. Trước mỗi mốc hoàn thiện, sinh viên thực hiện quy trình tự rà soát 3 bước:
-1. Chạy `npm run build` tại `frontend/` đảm bảo đóng gói Vite thành công với 0 lỗi.
-2. Chạy `npm test` tại `backend/` đảm bảo 100% bộ kiểm thử tích hợp vượt qua trên MySQL 8.0.46.
-3. Chạy `npm run db:seed` khôi phục CSDL sạch và kiểm tra `git status` không sót tệp rác/bí mật.
+### 5.5.2. Chuẩn lập trình, Quy trình Code Review & GitHub Actions CI
 
-### 5.5.3. Lịch sử Commit thực tế của kho mã nguồn (`git log`)
+Nhằm đảm bảo chất lượng mã nguồn nhất quán xuyên suốt Backend và Frontend, dự án thiết lập bộ công cụ kiểm soát tự động gồm:
+1. **Quy ước lập trình & định dạng tự động:** Tài liệu `docs/CODING_CONVENTIONS.md`, `.editorconfig` (UTF-8, LF, 2 spaces), `.prettierrc`, `.prettierignore`, và cấu hình **ESLint v9 Flat Config** (`backend/eslint.config.js`, `frontend/eslint.config.js`) với `eslint-config-prettier` và cờ nghiêm ngặt `--max-warnings 0`.
+2. **Mẫu Pull Request & Vệ sinh kho mã nguồn:** `.github/pull_request_template.md` chuẩn hóa mô tả thay đổi, ánh xạ quy tắc `BR-01 .. BR-08` và Checklist Code Review; `.gitignore` loại trừ tuyệt đối `.env`, `node_modules/`, `dist/`, `coverage/` và không lưu token bí mật trong `.git/config`.
+3. **Tích hợp liên tục GitHub Actions (`.github/workflows/ci.yml`):** Tự động kích hoạt trên mọi sự kiện `push` và `pull_request` tới `main` và `develop` với 03 job độc lập:
+   - `Backend Lint & Format`: Chạy `npm ci`, `npm run lint` (`0 errors, 0 warnings`) và `npm run format:check`.
+   - `Frontend Lint, Format & Build`: Chạy `npm ci`, `npm run lint`, `npm run format:check` và `npm run build` (Vite production bundle).
+   - `Backend Integration Tests (MySQL 8.0)`: Khởi chạy service container `mysql:8.0`, thực thi `npm run db:seed` và chạy trọn bộ 5 test suite Jest + Supertest (`16/16 PASS`).
 
-Bảng 5.5 ghi nhận chính xác lịch sử các commit thực tế được trích xuất trực tiếp từ lệnh `git log --format="%h | %ad | %s" --date=short` trong kho mã nguồn `D:\THCN\5. lập trình\` (chưa bao gồm commit cuối cùng bổ sung chính tài liệu báo cáo Chương 5 này):
+### 5.5.3. Lịch sử Pull Requests & Kết quả Code Review thực tế trên GitHub
 
-| Mã Hash | Ngày | Thông điệp Commit (Conventional Commits) | Phạm vi thay đổi chính |
-|---|---|---|---|
-| `d48e7c4` | 2026-12-01 | `chore(infra): initialize project scaffold, MySQL 8.0 schema, and server foundation` | `schema.sql`, `db.js`, `seed.js`, middlewares, utils, `app.js`, Docker/Nginx (23 tệp) |
-| `c00bdbb` | 2026-12-01 | `feat(auth): implement dual-JWT auth, HttpOnly refresh rotation, and RBAC user profile` | Module `backend/src/modules/auth/` (5 tệp) |
-| `52fa0d1` | 2026-12-01 | `feat(core): add Haversine discovery, atomic 3-table locking orders, 2-step QR check-in, and SKIP LOCKED worker` | Modules `discovery/`, `orders/`, `checkin/`, `worker/` (13 tệp) |
-| `90651b7` | 2026-12-01 | `feat(mgmt): add merchant 4-state inventory, safety recall, pickup slots, admin governance, and reviews` | Modules `merchant/`, `admin/`, `categories/`, `reviews/` (16 tệp) |
-| `dcfdc54` | 2026-12-01 | `feat(frontend): build React + Vite + Tailwind SPA with server-clock sync, QR ticket, POS 2-step scanner, and Admin portal` | Toàn bộ ứng dụng React SPA `frontend/` (31 tệp) |
-| `c24c15e` | 2026-12-01 | `test(integration): add 5 real MySQL 8.0 Jest + Supertest suites (concurrency, BR-03/05/06, QR security, worker idempotency)` | 5 bộ kiểm thử Jest + Supertest & helpers `backend/tests/` (6 tệp) |
-| `60bbfcf` | 2026-12-01 | `docs(readme): add architecture overview, local MySQL setup, demo accounts, and test guide` | Tài liệu hướng dẫn triển khai & sử dụng `README.md` (1 tệp) |
+Mỗi phân hệ chức năng được mở thành một Pull Request riêng biệt trên GitHub, thực hiện rà soát kỹ thuật (Technical Code Review) bám sát các bất biến nghiệp vụ `BR-01 .. BR-08` trước khi gộp bằng merge commit (Bảng 5.5).
 
-*Bảng 5.5. Lịch sử commit thực tế của kho mã nguồn (nhánh `main`, tác giả `Van Thanh Tra`).*
+| PR | Nhánh nguồn → đích | Phạm vi triển khai chính | Điểm kiểm duyệt kỹ thuật (Code Review) đã xác minh | Trạng thái |
+|---|---|---|---|---|
+| **#1** | `feature/auth-infra` → `develop` | Dual-JWT Auth, HttpOnly Refresh Rotation & RBAC `/users/me` | Bcrypt cost 10 (`BCRYPT_ROUNDS = 10`), xoay vòng & thu hồi JTI chống replay (`revokedRefreshJtis`), `crypto.timingSafeEqual` trong `qrCrypto.js`, chuẩn lỗi RFC 7807 (`errorHandler.js`) | **MERGED** |
+| **#2** | `feature/core-orders-worker` → `develop` | Haversine Discovery, Đặt giữ khóa 3 bảng, Hủy BR-05, QR 2 bước & Worker 60s | Thứ tự khóa chuẩn tắc `users → pickup_slots → products` chống Deadlock, bảo toàn tồn kho 4 trạng thái BR-03, `verify-qr` chỉ đọc giữ `PENDING`, `FOR UPDATE SKIP LOCKED` + `UNIQUE(order_id)` | **MERGED** |
+| **#3** | `feature/merchant-admin-reviews` → `develop` | Kho 4 trạng thái Merchant, Recall ATVSTP BR-04, Pickup Slots, Admin & Reviews | Thu hồi ATVSTP chuyển đồng loạt `CANCELLED_BY_SAFETY` (0 lỗi khách) & dồn kho vào `expired_unsold_stock`, Admin `waive` mở khóa nguyên tử BR-06, cách ly phân quyền RBAC | **MERGED** |
+| **#4** | `feature/frontend-spa` → `develop` | React 18 + Vite 5 + Tailwind SPA (Customer, POS 2 bước, Admin Portal) | Đồng bộ `X-Server-Time` Clock Skew qua Axios interceptor & `useServerClock`, sinh `Idempotency-Key` khi đặt giữ, giao diện cảnh báo Bước 1 POS chống quét nhầm, tự động refresh JWT | **MERGED** |
+| **#5** | `feature/testing-conventions-ci` → `develop` | 5 bộ Test MySQL 8.0, ESLint v9, Prettier, Coding Conventions, PR Template & CI | Kiểm chứng 10 luồng đồng thời vào 1 suất cuối (`1×201`, `9×409`), 16/16 test PASS, ESLint 0 lỗi/0 cảnh báo, Prettier 100%, pipeline `.github/workflows/ci.yml` chạy xanh 3/3 job | **MERGED** |
+| **#6** | `develop` → `main` | Phát hành chính thức `v1.0.0` (SEPR Giai đoạn 5) | Tổng rà soát tính toàn vẹn 5 PR tính năng (#1–#5), kiểm chứng toàn bộ quality gates (Lint, Format, Build, 16/16 MySQL Tests, CI) và gắn nhãn phát hành `v1.0.0` | **MERGED** |
+
+*Bảng 5.5. Tổng hợp Pull Requests #1–#6 và kết quả Code Review thực tế tại `https://github.com/vanthanhtra77/anti-food-waste-platform/pulls`.*
+
+### 5.5.4. Đồ thị lịch sử Git thực tế & Tổng hợp kết quả xác minh chất lượng
+
+Hình trích xuất trực tiếp từ lệnh `git log --graph --oneline --decorate --all` thể hiện rõ kiến trúc đồ thị Gitflow với đầy đủ 5 nhánh `feature/*` được gộp tuần tự vào `develop` và phát hành sang `main` tại tag `v1.0.0`:
+
+```text
+*   c434b70 (HEAD -> main, tag: v1.0.0, origin/main) Merge pull request #6 from vanthanhtra77/develop
+|\
+| *   e7b1a5a (origin/develop, develop) Merge pull request #5 from vanthanhtra77/feature/testing-conventions-ci
+| |\
+| | * df7061f (origin/feature/testing-conventions-ci, feature/testing-conventions-ci) chore(conventions): add ESLint v9, Prettier, EditorConfig, Coding Conventions, PR template and GitHub Actions CI
+| | * 8eb20dc docs(report): add SEPR Chapter 5 implementation report (Markdown and DOCX)
+| | * cde85b9 docs(readme): add architecture overview, local MySQL setup, demo accounts, and test guide
+| | * c32b5ae test(integration): add 5 real MySQL 8.0 Jest + Supertest suites (concurrency, BR-03/05/06, QR security, worker idempotency)
+| |/
+| *   fefcb3f Merge pull request #4 from vanthanhtra77/feature/frontend-spa
+| |\
+| | * 57cbf82 (origin/feature/frontend-spa, feature/frontend-spa) feat(frontend): build React + Vite + Tailwind SPA with server-clock sync, QR ticket, POS 2-step scanner, and Admin portal
+| |/
+| *   90a5b3b Merge pull request #3 from vanthanhtra77/feature/merchant-admin-reviews
+| |\
+| | * b5b14cc (origin/feature/merchant-admin-reviews, feature/merchant-admin-reviews) feat(mgmt): add merchant 4-state inventory, safety recall, pickup slots, admin governance, and reviews
+| |/
+| *   a6e29c5 Merge pull request #2 from vanthanhtra77/feature/core-orders-worker
+| |\
+| | * 03871a6 (origin/feature/core-orders-worker, feature/core-orders-worker) feat(core): add Haversine discovery, atomic 3-table locking orders, 2-step QR check-in, and SKIP LOCKED worker
+| |/
+| * ee3b716 Merge pull request #1 from vanthanhtra77/feature/auth-infra
+|/|
+| * 274f8d1 (origin/feature/auth-infra, feature/auth-infra) feat(auth): implement dual-JWT auth, HttpOnly refresh rotation, and RBAC user profile
+|/
+* d48e7c4 chore(infra): initialize project scaffold, MySQL 8.0 schema, and server foundation
+```
+
+**Tổng hợp kết quả xác minh chất lượng (Quality Gates):**
+- **ESLint v9 (`backend/` & `frontend/`):** `0 errors, 0 warnings` (`--max-warnings 0`).
+- **Prettier (`npm run format:check`):** `100%` tệp nguồn tuân thủ chuẩn định dạng.
+- **Kiểm thử tích hợp MySQL 8.0.46 (`npm test`):** `5/5 suites`, **`16/16 test cases PASS (100%)`**.
+- **Đóng gói Frontend Production (`npm run build`):** Thành công với **0 lỗi** (Vite 5.4).
+- **GitHub Actions CI (`.github/workflows/ci.yml`):** **3/3 jobs GREEN** (`Backend Lint & Format`, `Frontend Lint, Format & Build`, `Backend Integration Tests (MySQL 8.0)` — xác minh trên PR #5, `develop`, PR #6 và nhánh `main`).
 
 ---
 
