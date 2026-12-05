@@ -24,3 +24,7 @@ npm-debug.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Course Report Deliverables (kept locally, not tracked in source repo)
+*.docx
+CHƯƠNG_5_XAY_DUNG_HE_THONG.md
