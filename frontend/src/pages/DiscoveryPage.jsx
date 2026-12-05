@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowUpDown,
@@ -31,7 +31,7 @@ import {
 } from '../utils/format';
 
 const LOCATION_PRESETS = [
-  { id: 'q1', label: 'Quận 1 · Lê Thánh Tôn', lat: 10.7726, lng: 106.6980 },
+  { id: 'q1', label: 'Quận 1 · Lê Thánh Tôn', lat: 10.7726, lng: 106.698 },
   { id: 'bt', label: 'Bình Thạnh · Landmark 81', lat: 10.7951, lng: 106.7219 },
   { id: 'pn', label: 'Phú Nhuận · Phan Xích Long', lat: 10.7963, lng: 106.6891 },
 ];
@@ -157,8 +157,10 @@ export default function DiscoveryPage() {
                 Tài khoản của bạn đang bị tạm khóa đặt giữ (Chế tài BR-06)
               </p>
               <p className="mt-0.5">
-                Bạn hiện có <strong>{user.active_violations_30d}/3 lỗi</strong> vi phạm trong 30 ngày qua.
-                Quyền đặt giữ mở lại vào <strong>{formatDateTimeVN(user.penalty_until)}</strong> (hoặc khi Admin miễn giảm phạt).
+                Bạn hiện có <strong>{user.active_violations_30d}/3 lỗi</strong> vi phạm trong 30
+                ngày qua. Quyền đặt giữ mở lại vào{' '}
+                <strong>{formatDateTimeVN(user.penalty_until)}</strong> (hoặc khi Admin miễn giảm
+                phạt).
               </p>
             </div>
           </div>
@@ -191,7 +193,9 @@ export default function DiscoveryPage() {
 
           <div className="grid grid-cols-3 gap-3 rounded-2xl border border-white/15 bg-white/10 p-4 text-center backdrop-blur-sm shrink-0">
             <div>
-              <div className="text-xl font-black text-amber-300 tabular-nums">{products.length}</div>
+              <div className="text-xl font-black text-amber-300 tabular-nums">
+                {products.length}
+              </div>
               <div className="text-[11px] font-medium text-emerald-100">Món quanh bạn</div>
             </div>
             <div className="border-x border-white/15 px-3">
@@ -332,11 +336,12 @@ export default function DiscoveryPage() {
               }`}
             >
               {cat.name}
-              {(cat.active_product_count ?? cat.product_count) != null && (
-                <span className="ml-1.5 opacity-75">
-                  ({cat.active_product_count ?? cat.product_count})
-                </span>
-              )}
+              {(cat.active_product_count ?? cat.product_count) !== null &&
+                (cat.active_product_count ?? cat.product_count) !== undefined && (
+                  <span className="ml-1.5 opacity-75">
+                    ({cat.active_product_count ?? cat.product_count})
+                  </span>
+                )}
             </button>
           ))}
         </div>
@@ -349,8 +354,8 @@ export default function DiscoveryPage() {
             Thực phẩm đang cần giải cứu gần bạn
           </h2>
           <p className="text-xs text-slate-500">
-            Vị trí: <strong>{location.label}</strong> · Bán kính <strong>{radius}km</strong> · Đồng hồ
-            đếm ngược đồng bộ theo giờ máy chủ
+            Vị trí: <strong>{location.label}</strong> · Bán kính <strong>{radius}km</strong> · Đồng
+            hồ đếm ngược đồng bộ theo giờ máy chủ
           </p>
         </div>
         <span className="rounded-full bg-eco-50 px-3 py-1 text-xs font-bold text-eco-800 border border-eco-200">
@@ -431,7 +436,7 @@ export default function DiscoveryPage() {
                   </div>
 
                   {/* Distance Pill */}
-                  {item.distance_km != null && (
+                  {item.distance_km !== null && item.distance_km !== undefined && (
                     <div className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-xl bg-slate-900/75 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-sm">
                       <MapPin className="h-3 w-3 text-emerald-400" />
                       <span>{formatDistance(item.distance_km)}</span>
@@ -501,9 +506,7 @@ export default function DiscoveryPage() {
                       className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-eco-700 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-eco-800 disabled:cursor-not-allowed disabled:bg-slate-300"
                     >
                       <ShoppingBag className="h-4 w-4" />
-                      <span>
-                        {item.available_stock > 0 ? 'Đặt giữ giải cứu' : 'Đã hết suất'}
-                      </span>
+                      <span>{item.available_stock > 0 ? 'Đặt giữ giải cứu' : 'Đã hết suất'}</span>
                     </button>
                   </div>
                 </div>

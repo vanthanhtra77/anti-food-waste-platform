@@ -29,14 +29,12 @@ describe('Suite 01: Health, Dual-JWT Auth, RBAC RFC 7807 & Haversine Discovery',
 
   test('POST /api/v1/auth/register creates new CUSTOMER, sets HttpOnly refresh cookie & blocks duplicates with 409', async () => {
     const newEmail = `qa.newcustomer.${Date.now()}@gmail.com`;
-    const res = await request(app)
-      .post('/api/v1/auth/register')
-      .send({
-        email: newEmail,
-        password: DEMO_PASSWORD,
-        full_name: 'Nguyen QA Customer',
-        phone: '0909555111',
-      });
+    const res = await request(app).post('/api/v1/auth/register').send({
+      email: newEmail,
+      password: DEMO_PASSWORD,
+      full_name: 'Nguyen QA Customer',
+      phone: '0909555111',
+    });
 
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
@@ -44,17 +42,19 @@ describe('Suite 01: Health, Dual-JWT Auth, RBAC RFC 7807 & Haversine Discovery',
     expect(res.body.data.user.role).toBe('CUSTOMER');
     expect(res.body.data.user.email).toBe(newEmail);
     expect(res.headers['set-cookie']).toBeDefined();
-    expect(res.headers['set-cookie'].some((c) => c.startsWith('refresh_token=') && c.includes('HttpOnly'))).toBe(true);
+    expect(
+      res.headers['set-cookie'].some(
+        (c) => c.startsWith('refresh_token=') && c.includes('HttpOnly')
+      )
+    ).toBe(true);
 
     // Duplicate email -> 409 RFC 7807
-    const dupRes = await request(app)
-      .post('/api/v1/auth/register')
-      .send({
-        email: newEmail,
-        password: DEMO_PASSWORD,
-        full_name: 'Duplicate User',
-        phone: '0909555222',
-      });
+    const dupRes = await request(app).post('/api/v1/auth/register').send({
+      email: newEmail,
+      password: DEMO_PASSWORD,
+      full_name: 'Duplicate User',
+      phone: '0909555222',
+    });
 
     expect(dupRes.status).toBe(409);
     expect(dupRes.headers['content-type']).toMatch(/application\/problem\+json/);
@@ -92,9 +92,7 @@ describe('Suite 01: Health, Dual-JWT Auth, RBAC RFC 7807 & Haversine Discovery',
     expect(rotatedCookie).not.toBe(firstCookie);
 
     // Replaying old revoked refresh token must fail with 401
-    const replayRes = await request(app)
-      .post('/api/v1/auth/refresh')
-      .set('Cookie', [firstCookie]);
+    const replayRes = await request(app).post('/api/v1/auth/refresh').set('Cookie', [firstCookie]);
 
     expect(replayRes.status).toBe(401);
     expect(replayRes.headers['content-type']).toMatch(/application\/problem\+json/);

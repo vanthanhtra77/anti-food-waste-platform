@@ -16,7 +16,6 @@ function maybeStartWorker() {
     return;
   }
 
-  // eslint-disable-next-line global-require, import/no-dynamic-require
   const workerModule = require('./worker/expirationWorker');
   if (typeof workerModule.startWorker === 'function') {
     workerHandle = workerModule.startWorker();
@@ -26,9 +25,7 @@ function maybeStartWorker() {
 }
 
 const server = app.listen(env.PORT, () => {
-  console.log(
-    `[Anti-Food Waste API] Listening on http://127.0.0.1:${env.PORT} (${env.NODE_ENV})`
-  );
+  console.log(`[Anti-Food Waste API] Listening on http://127.0.0.1:${env.PORT} (${env.NODE_ENV})`);
   maybeStartWorker();
 });
 

@@ -2,10 +2,7 @@ const request = require('supertest');
 const app = require('../src/app');
 const { query, closePool } = require('../src/config/db');
 const { seedDatabase } = require('../src/database/seed');
-const {
-  loginAs,
-  assertBr03StockConservation,
-} = require('./helpers/testHelpers');
+const { loginAs, assertBr03StockConservation } = require('./helpers/testHelpers');
 
 describe('Suite 04: UC-11 2-Step QR Check-in Security, Store Ownership, COD Handover & Reviews', () => {
   jest.setTimeout(30000);
@@ -68,7 +65,9 @@ describe('Suite 04: UC-11 2-Step QR Check-in Security, Store Ownership, COD Hand
     expect(step1Res.body.order_status).toBe('PENDING');
     expect(step1Res.body.cod_amount_due).toBe(30000);
 
-    const dbAfterStep1 = await query('SELECT order_status, payment_status FROM orders WHERE id = 1');
+    const dbAfterStep1 = await query(
+      'SELECT order_status, payment_status FROM orders WHERE id = 1'
+    );
     expect(dbAfterStep1[0].order_status).toBe('PENDING');
     expect(dbAfterStep1[0].payment_status).toBe('UNPAID');
 

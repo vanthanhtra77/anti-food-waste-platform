@@ -176,18 +176,12 @@ async function login({ email, password }) {
 
   const user = await authRepository.findUserByEmail(normalizedEmail);
   if (!user) {
-    throw unauthorized(
-      'Email hoặc mật khẩu không chính xác.',
-      ERROR_CODES.INVALID_CREDENTIALS
-    );
+    throw unauthorized('Email hoặc mật khẩu không chính xác.', ERROR_CODES.INVALID_CREDENTIALS);
   }
 
   const isMatch = await bcrypt.compare(password, user.password_hash);
   if (!isMatch) {
-    throw unauthorized(
-      'Email hoặc mật khẩu không chính xác.',
-      ERROR_CODES.INVALID_CREDENTIALS
-    );
+    throw unauthorized('Email hoặc mật khẩu không chính xác.', ERROR_CODES.INVALID_CREDENTIALS);
   }
 
   if (user.status === 'LOCKED') {
@@ -248,10 +242,7 @@ async function refresh(refreshToken) {
   }
 
   if (user.status === 'LOCKED') {
-    throw forbidden(
-      'Tài khoản của bạn đã bị khóa bởi quản trị viên.',
-      ERROR_CODES.ACCOUNT_LOCKED
-    );
+    throw forbidden('Tài khoản của bạn đã bị khóa bởi quản trị viên.', ERROR_CODES.ACCOUNT_LOCKED);
   }
 
   // Rotate refresh token: revoke the old jti and issue a fresh pair
@@ -293,7 +284,9 @@ async function getCurrentUserProfile(userId) {
 
   const [stats, store] = await Promise.all([
     authRepository.getUserStats(user.id),
-    user.role === 'MERCHANT' ? authRepository.findStoreByOwnerUserId(user.id) : Promise.resolve(null),
+    user.role === 'MERCHANT'
+      ? authRepository.findStoreByOwnerUserId(user.id)
+      : Promise.resolve(null),
   ]);
 
   const base = serializeUser(user, store);

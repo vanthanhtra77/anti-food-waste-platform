@@ -4,11 +4,7 @@ const app = require('../src/app');
 const { query, closePool } = require('../src/config/db');
 const { seedDatabase } = require('../src/database/seed');
 const { clearIdempotencyStore } = require('../src/middlewares/idempotencyMiddleware');
-const {
-  loginAs,
-  registerCustomer,
-  assertBr03StockConservation,
-} = require('./helpers/testHelpers');
+const { loginAs, registerCustomer, assertBr03StockConservation } = require('./helpers/testHelpers');
 
 describe('Suite 02: Concurrency Race Condition (10x Promise.all), Idempotency-Key & BR-01', () => {
   jest.setTimeout(40000);
@@ -115,7 +111,9 @@ describe('Suite 02: Concurrency Race Condition (10x Promise.all), Idempotency-Ke
       phone: '0909444555',
     });
 
-    const beforeRows = await query('SELECT available_stock, reserved_stock FROM products WHERE id = 2');
+    const beforeRows = await query(
+      'SELECT available_stock, reserved_stock FROM products WHERE id = 2'
+    );
     const availBefore = Number(beforeRows[0].available_stock);
     const reservedBefore = Number(beforeRows[0].reserved_stock);
 

@@ -33,9 +33,7 @@ async function findNearbyProducts({
     's.longitude BETWEEN ? AND ?',
     "p.status = 'ACTIVE'",
     'p.available_stock > 0',
-    includeSoon
-      ? 'p.expiry_time > NOW()'
-      : 'p.expiry_time >= DATE_ADD(NOW(), INTERVAL 90 MINUTE)',
+    includeSoon ? 'p.expiry_time > NOW()' : 'p.expiry_time >= DATE_ADD(NOW(), INTERVAL 90 MINUTE)',
     'CURRENT_TIME() < SUBTIME(s.close_time, SEC_TO_TIME(s.cut_off_minutes * 60))',
   ];
 

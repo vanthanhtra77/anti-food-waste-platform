@@ -107,9 +107,11 @@ function parseDateTime(value, fieldName) {
   }
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) {
-    throw badRequest(`Trường ${fieldName} không đúng định dạng ngày giờ.`, ERROR_CODES.VALIDATION_ERROR, [
-      { field: fieldName, reason: 'Định dạng thời gian không hợp lệ', rejected_value: value },
-    ]);
+    throw badRequest(
+      `Trường ${fieldName} không đúng định dạng ngày giờ.`,
+      ERROR_CODES.VALIDATION_ERROR,
+      [{ field: fieldName, reason: 'Định dạng thời gian không hợp lệ', rejected_value: value }]
+    );
   }
   return d;
 }
@@ -221,7 +223,13 @@ async function createProduct(ownerUserId, payload = {}) {
     throw forbidden(
       'Cửa hàng của bạn chưa được phê duyệt (APPROVED), không thể đăng bán sản phẩm.',
       'STORE_NOT_APPROVED',
-      [{ field: 'approval_status', reason: 'Cửa hàng chưa ở trạng thái APPROVED', rejected_value: store.approval_status }]
+      [
+        {
+          field: 'approval_status',
+          reason: 'Cửa hàng chưa ở trạng thái APPROVED',
+          rejected_value: store.approval_status,
+        },
+      ]
     );
   }
 
@@ -240,10 +248,18 @@ async function createProduct(ownerUserId, payload = {}) {
   const initialStock = Number(payload.initial_stock);
 
   if (!Number.isInteger(categoryId) || categoryId <= 0) {
-    invalidParams.push({ field: 'category_id', reason: 'Phải là số nguyên dương', rejected_value: payload.category_id });
+    invalidParams.push({
+      field: 'category_id',
+      reason: 'Phải là số nguyên dương',
+      rejected_value: payload.category_id,
+    });
   }
   if (!name || name.length > 150) {
-    invalidParams.push({ field: 'name', reason: 'Tên sản phẩm bắt buộc và tối đa 150 ký tự', rejected_value: payload.name });
+    invalidParams.push({
+      field: 'name',
+      reason: 'Tên sản phẩm bắt buộc và tối đa 150 ký tự',
+      rejected_value: payload.name,
+    });
   }
   if (!storageCondition || storageCondition.length > 100) {
     invalidParams.push({
@@ -253,23 +269,43 @@ async function createProduct(ownerUserId, payload = {}) {
     });
   }
   if (!Number.isFinite(originalPrice) || originalPrice <= 0) {
-    invalidParams.push({ field: 'original_price', reason: 'Giá gốc phải lớn hơn 0', rejected_value: payload.original_price });
+    invalidParams.push({
+      field: 'original_price',
+      reason: 'Giá gốc phải lớn hơn 0',
+      rejected_value: payload.original_price,
+    });
   }
   if (!Number.isFinite(discountPrice) || discountPrice <= 0) {
-    invalidParams.push({ field: 'discount_price', reason: 'Giá giảm phải lớn hơn 0', rejected_value: payload.discount_price });
+    invalidParams.push({
+      field: 'discount_price',
+      reason: 'Giá giảm phải lớn hơn 0',
+      rejected_value: payload.discount_price,
+    });
   }
   if (!Number.isFinite(unitWeightKg) || unitWeightKg <= 0) {
-    invalidParams.push({ field: 'unit_weight_kg', reason: 'Khối lượng đơn vị (kg) phải lớn hơn 0', rejected_value: payload.unit_weight_kg });
+    invalidParams.push({
+      field: 'unit_weight_kg',
+      reason: 'Khối lượng đơn vị (kg) phải lớn hơn 0',
+      rejected_value: payload.unit_weight_kg,
+    });
   }
   if (!Number.isInteger(initialStock) || initialStock < 1) {
-    invalidParams.push({ field: 'initial_stock', reason: 'Số lượng ban đầu phải là số nguyên >= 1', rejected_value: payload.initial_stock });
+    invalidParams.push({
+      field: 'initial_stock',
+      reason: 'Số lượng ban đầu phải là số nguyên >= 1',
+      rejected_value: payload.initial_stock,
+    });
   }
   if (!payload.expiry_time) {
     invalidParams.push({ field: 'expiry_time', reason: 'Hạn sử dụng (expiry_time) là bắt buộc' });
   }
 
   if (invalidParams.length > 0) {
-    throw badRequest('Dữ liệu tạo sản phẩm không hợp lệ.', ERROR_CODES.VALIDATION_ERROR, invalidParams);
+    throw badRequest(
+      'Dữ liệu tạo sản phẩm không hợp lệ.',
+      ERROR_CODES.VALIDATION_ERROR,
+      invalidParams
+    );
   }
 
   if (discountPrice >= originalPrice) {
@@ -355,9 +391,10 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
     }
 
     const nextCategoryId =
-      payload.category_id !== undefined ? Number(payload.category_id) : Number(existing.category_id);
-    const nextName =
-      payload.name !== undefined ? String(payload.name).trim() : existing.name;
+      payload.category_id !== undefined
+        ? Number(payload.category_id)
+        : Number(existing.category_id);
+    const nextName = payload.name !== undefined ? String(payload.name).trim() : existing.name;
     const nextOriginalPrice =
       payload.original_price !== undefined
         ? Number(payload.original_price)
@@ -407,17 +444,31 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
         throw badRequest(
           'Số lượng nhập bổ sung (add_stock) phải là số nguyên >= 0.',
           ERROR_CODES.VALIDATION_ERROR,
-          [{ field: 'add_stock', reason: 'Phải là số nguyên >= 0', rejected_value: payload.add_stock }]
+          [
+            {
+              field: 'add_stock',
+              reason: 'Phải là số nguyên >= 0',
+              rejected_value: payload.add_stock,
+            },
+          ]
         );
       }
     }
 
     const invalidParams = [];
     if (!Number.isInteger(nextCategoryId) || nextCategoryId <= 0) {
-      invalidParams.push({ field: 'category_id', reason: 'Phải là số nguyên dương', rejected_value: payload.category_id });
+      invalidParams.push({
+        field: 'category_id',
+        reason: 'Phải là số nguyên dương',
+        rejected_value: payload.category_id,
+      });
     }
     if (!nextName || nextName.length > 150) {
-      invalidParams.push({ field: 'name', reason: 'Tên sản phẩm không hợp lệ', rejected_value: payload.name });
+      invalidParams.push({
+        field: 'name',
+        reason: 'Tên sản phẩm không hợp lệ',
+        rejected_value: payload.name,
+      });
     }
     if (!nextStorageCondition || nextStorageCondition.length > 100) {
       invalidParams.push({
@@ -427,24 +478,46 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
       });
     }
     if (!Number.isFinite(nextOriginalPrice) || nextOriginalPrice <= 0) {
-      invalidParams.push({ field: 'original_price', reason: 'Giá gốc phải lớn hơn 0', rejected_value: payload.original_price });
+      invalidParams.push({
+        field: 'original_price',
+        reason: 'Giá gốc phải lớn hơn 0',
+        rejected_value: payload.original_price,
+      });
     }
     if (!Number.isFinite(nextDiscountPrice) || nextDiscountPrice <= 0) {
-      invalidParams.push({ field: 'discount_price', reason: 'Giá giảm phải lớn hơn 0', rejected_value: payload.discount_price });
+      invalidParams.push({
+        field: 'discount_price',
+        reason: 'Giá giảm phải lớn hơn 0',
+        rejected_value: payload.discount_price,
+      });
     }
     if (!Number.isFinite(nextUnitWeightKg) || nextUnitWeightKg <= 0) {
-      invalidParams.push({ field: 'unit_weight_kg', reason: 'Khối lượng đơn vị phải lớn hơn 0', rejected_value: payload.unit_weight_kg });
+      invalidParams.push({
+        field: 'unit_weight_kg',
+        reason: 'Khối lượng đơn vị phải lớn hơn 0',
+        rejected_value: payload.unit_weight_kg,
+      });
     }
 
     if (invalidParams.length > 0) {
-      throw badRequest('Dữ liệu cập nhật sản phẩm không hợp lệ.', ERROR_CODES.VALIDATION_ERROR, invalidParams);
+      throw badRequest(
+        'Dữ liệu cập nhật sản phẩm không hợp lệ.',
+        ERROR_CODES.VALIDATION_ERROR,
+        invalidParams
+      );
     }
 
     if (nextDiscountPrice >= nextOriginalPrice) {
       throw unprocessable(
         'Giá thanh lý (discount_price) bắt buộc phải nhỏ hơn giá gốc (original_price).',
         'INVALID_DISCOUNT_PRICE',
-        [{ field: 'discount_price', reason: 'Phải nhỏ hơn original_price', rejected_value: nextDiscountPrice }]
+        [
+          {
+            field: 'discount_price',
+            reason: 'Phải nhỏ hơn original_price',
+            rejected_value: nextDiscountPrice,
+          },
+        ]
       );
     }
 
@@ -454,7 +527,13 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
         throw unprocessable(
           'Hạn sử dụng cập nhật phải còn tối thiểu 90 phút kể từ hiện tại (BR-04).',
           'PRODUCT_NEAR_EXPIRY',
-          [{ field: 'expiry_time', reason: 'Nhỏ hơn NOW() + 90 phút', rejected_value: payload.expiry_time }]
+          [
+            {
+              field: 'expiry_time',
+              reason: 'Nhỏ hơn NOW() + 90 phút',
+              rejected_value: payload.expiry_time,
+            },
+          ]
         );
       }
     }
@@ -566,11 +645,9 @@ async function listSlots(ownerUserId, queryParams = {}) {
   if (queryParams.date) {
     const trimmed = String(queryParams.date).trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-      throw badRequest(
-        'Tham số date phải có định dạng YYYY-MM-DD.',
-        ERROR_CODES.VALIDATION_ERROR,
-        [{ field: 'date', reason: 'Định dạng không hợp lệ', rejected_value: queryParams.date }]
-      );
+      throw badRequest('Tham số date phải có định dạng YYYY-MM-DD.', ERROR_CODES.VALIDATION_ERROR, [
+        { field: 'date', reason: 'Định dạng không hợp lệ', rejected_value: queryParams.date },
+      ]);
     }
     dateFilter = trimmed;
   }
@@ -596,7 +673,13 @@ async function createSlot(ownerUserId, payload = {}) {
       throw badRequest(
         'Trường slot_date phải có định dạng YYYY-MM-DD.',
         ERROR_CODES.VALIDATION_ERROR,
-        [{ field: 'slot_date', reason: 'Định dạng không hợp lệ', rejected_value: payload.slot_date }]
+        [
+          {
+            field: 'slot_date',
+            reason: 'Định dạng không hợp lệ',
+            rejected_value: payload.slot_date,
+          },
+        ]
       );
     }
     slotDateStr = trimmed;
@@ -610,7 +693,13 @@ async function createSlot(ownerUserId, payload = {}) {
     throw unprocessable(
       'Sức chứa tối đa (max_orders) phải là số nguyên >= 1.',
       ERROR_CODES.VALIDATION_ERROR,
-      [{ field: 'max_orders', reason: 'Phải là số nguyên >= 1', rejected_value: payload.max_orders }]
+      [
+        {
+          field: 'max_orders',
+          reason: 'Phải là số nguyên >= 1',
+          rejected_value: payload.max_orders,
+        },
+      ]
     );
   }
 

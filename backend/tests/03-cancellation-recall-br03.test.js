@@ -4,11 +4,7 @@ const app = require('../src/app');
 const { query, closePool } = require('../src/config/db');
 const { seedDatabase } = require('../src/database/seed');
 const { clearIdempotencyStore } = require('../src/middlewares/idempotencyMiddleware');
-const {
-  loginAs,
-  registerCustomer,
-  assertBr03StockConservation,
-} = require('./helpers/testHelpers');
+const { loginAs, registerCustomer, assertBr03StockConservation } = require('./helpers/testHelpers');
 
 describe('Suite 03: BR-05 Cancellation Matrix, Emergency Safety Recall & BR-03 Conservation', () => {
   jest.setTimeout(30000);
@@ -205,7 +201,9 @@ describe('Suite 03: BR-05 Cancellation Matrix, Emergency Safety Recall & BR-03 C
     expect(orderRows[0].order_status).toBe('CANCELLED_BY_SAFETY');
     expect(orderRows[0].payment_status).toBe('VOIDED');
 
-    const penalties = await query('SELECT * FROM penalty_logs WHERE order_id = ?', [pendingOrderId]);
+    const penalties = await query('SELECT * FROM penalty_logs WHERE order_id = ?', [
+      pendingOrderId,
+    ]);
     expect(penalties.length).toBe(0);
 
     // Verify all 10 units (7 available + 3 reserved) moved to expired_unsold_stock

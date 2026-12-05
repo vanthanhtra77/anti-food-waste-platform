@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -139,8 +139,8 @@ export default function AuthPage({ mode = 'login' }) {
               Giải cứu thực phẩm cận hạn — Giảm 50% đến 70% mỗi ngày
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-emerald-100/90">
-              Kết nối người tiêu dùng với các tiệm bánh, siêu thị và cửa hàng uy tín. Đặt giữ
-              chỗ nguyên tử, xuất trình vé QR ký số HMAC-SHA256 và thanh toán tiền mặt COD tại quầy.
+              Kết nối người tiêu dùng với các tiệm bánh, siêu thị và cửa hàng uy tín. Đặt giữ chỗ
+              nguyên tử, xuất trình vé QR ký số HMAC-SHA256 và thanh toán tiền mặt COD tại quầy.
             </p>
 
             <div className="mt-6 grid grid-cols-3 gap-3 border-t border-white/15 pt-5 text-center">
@@ -174,7 +174,8 @@ export default function AuthPage({ mode = 'login' }) {
                 </span>
               </div>
               <p className="mt-1 text-xs text-slate-500">
-                Chọn 1 tài khoản bên dưới để tự động điền hoặc đăng nhập nhanh kiểm thử từng phân hệ.
+                Chọn 1 tài khoản bên dưới để tự động điền hoặc đăng nhập nhanh kiểm thử từng phân
+                hệ.
               </p>
 
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -192,11 +193,15 @@ export default function AuthPage({ mode = 'login' }) {
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5">
-                          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${acc.iconBg}`}>
+                          <div
+                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${acc.iconBg}`}
+                          >
                             <Icon className="h-4 w-4" />
                           </div>
                           <div className="min-w-0">
-                            <div className="text-xs font-extrabold text-slate-900">{acc.roleLabel}</div>
+                            <div className="text-xs font-extrabold text-slate-900">
+                              {acc.roleLabel}
+                            </div>
                             <div className="truncate text-[11px] text-slate-500">{acc.name}</div>
                           </div>
                         </div>
@@ -205,7 +210,9 @@ export default function AuthPage({ mode = 'login' }) {
                         {acc.email}
                       </div>
                       <div className="mt-3 flex items-center justify-between gap-2">
-                        <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${acc.badgeClass}`}>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${acc.badgeClass}`}
+                        >
                           {acc.badge}
                         </span>
                         <div className="flex items-center gap-1.5">
@@ -330,7 +337,13 @@ export default function AuthPage({ mode = 'login' }) {
                 disabled={submitting}
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-eco-700 py-3 text-sm font-bold text-white shadow-md shadow-eco-700/20 transition hover:bg-eco-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <span>{submitting ? 'Đang xử lý...' : isRegister ? 'Đăng ký tài khoản' : 'Đăng nhập ngay'}</span>
+                <span>
+                  {submitting
+                    ? 'Đang xử lý...'
+                    : isRegister
+                      ? 'Đăng ký tài khoản'
+                      : 'Đăng nhập ngay'}
+                </span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </form>
@@ -351,7 +364,10 @@ export default function AuthPage({ mode = 'login' }) {
                   </Link>
                 </p>
               )}
-              <Link to="/" className="inline-flex items-center gap-1 font-semibold text-slate-500 hover:text-eco-700">
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1 font-semibold text-slate-500 hover:text-eco-700"
+              >
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 <span>Xem món không cần đăng nhập</span>
               </Link>

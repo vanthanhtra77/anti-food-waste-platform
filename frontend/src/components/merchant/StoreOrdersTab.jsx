@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Phone, User, X, XCircle } from 'lucide-react';
 import { ordersApi } from '../../api/endpoints';
 import { useToast } from '../../context/ToastContext';
@@ -21,16 +21,16 @@ export default function StoreOrdersTab({ orders = [], onChanged }) {
   const toast = useToast();
   const [filter, setFilter] = useState('ALL');
   const [cancellingOrder, setCancellingOrder] = useState(null);
-  const [cancelReason, setCancelReason] = useState('Sự cố chất lượng mẻ bánh tại quầy — cửa hàng chủ động hủy');
+  const [cancelReason, setCancelReason] = useState(
+    'Sự cố chất lượng mẻ bánh tại quầy — cửa hàng chủ động hủy'
+  );
   const [submitting, setSubmitting] = useState(false);
 
   const filtered = useMemo(() => {
     if (filter === 'ALL') return orders;
     if (filter === 'PENDING') return orders.filter((o) => o.order_status === 'PENDING');
     if (filter === 'COMPLETED') return orders.filter((o) => o.order_status === 'COMPLETED');
-    return orders.filter(
-      (o) => o.order_status !== 'PENDING' && o.order_status !== 'COMPLETED'
-    );
+    return orders.filter((o) => o.order_status !== 'PENDING' && o.order_status !== 'COMPLETED');
   }, [orders, filter]);
 
   const handleMerchantCancel = async (e) => {
@@ -59,7 +59,8 @@ export default function StoreOrdersTab({ orders = [], onChanged }) {
             Danh sách Đơn hàng tại Cửa hàng
           </h3>
           <p className="text-xs text-slate-500">
-            Cửa hàng hủy đơn sự cố sẽ chuyển sang <code>CANCELLED_BY_MERCHANT</code> (0 lỗi khách, chuyển kho sang phế phẩm).
+            Cửa hàng hủy đơn sự cố sẽ chuyển sang <code>CANCELLED_BY_MERCHANT</code> (0 lỗi khách,
+            chuyển kho sang phế phẩm).
           </p>
         </div>
 
@@ -138,7 +139,9 @@ export default function StoreOrdersTab({ orders = [], onChanged }) {
                     </div>
                   </td>
                   <td className="px-3 py-3.5 align-top">
-                    <span className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}>
+                    <span
+                      className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
+                    >
                       {meta.label}
                     </span>
                   </td>

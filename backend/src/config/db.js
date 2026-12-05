@@ -14,6 +14,7 @@ const pool = mysql.createPool({
   namedPlaceholders: false,
   timezone: '+07:00',
   charset: 'utf8mb4',
+  allowPublicKeyRetrieval: true,
 });
 
 /**

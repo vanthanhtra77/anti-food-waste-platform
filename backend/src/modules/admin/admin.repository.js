@@ -32,9 +32,7 @@ async function getOrdersSummary() {
 }
 
 async function getActivePenaltiesCount() {
-  const rows = await query(
-    "SELECT COUNT(*) AS cnt FROM penalty_logs WHERE status = 'ACTIVE'"
-  );
+  const rows = await query("SELECT COUNT(*) AS cnt FROM penalty_logs WHERE status = 'ACTIVE'");
   return Number(rows[0]?.cnt || 0);
 }
 
@@ -175,7 +173,8 @@ async function findAllCategoriesWithCounts() {
 }
 
 async function findCategoryById(categoryId, conn = null) {
-  const sql = 'SELECT id, name, description, is_active, created_at FROM categories WHERE id = ? LIMIT 1';
+  const sql =
+    'SELECT id, name, description, is_active, created_at FROM categories WHERE id = ? LIMIT 1';
   if (conn) {
     const [rows] = await conn.query(sql, [categoryId]);
     return rows[0] || null;
@@ -205,10 +204,12 @@ async function insertCategory({ name, description, is_active }) {
 }
 
 async function updateCategory(categoryId, { name, description, is_active }) {
-  await query(
-    'UPDATE categories SET name = ?, description = ?, is_active = ? WHERE id = ?',
-    [name, description, is_active ? 1 : 0, categoryId]
-  );
+  await query('UPDATE categories SET name = ?, description = ?, is_active = ? WHERE id = ?', [
+    name,
+    description,
+    is_active ? 1 : 0,
+    categoryId,
+  ]);
 }
 
 async function lockCategoryById(conn, categoryId) {
@@ -217,10 +218,9 @@ async function lockCategoryById(conn, categoryId) {
 }
 
 async function countProductsByCategoryId(conn, categoryId) {
-  const [rows] = await conn.query(
-    'SELECT COUNT(*) AS cnt FROM products WHERE category_id = ?',
-    [categoryId]
-  );
+  const [rows] = await conn.query('SELECT COUNT(*) AS cnt FROM products WHERE category_id = ?', [
+    categoryId,
+  ]);
   return Number(rows[0]?.cnt || 0);
 }
 
@@ -309,7 +309,9 @@ async function findPenaltyByIdJoined(penaltyId, conn = null) {
 }
 
 async function lockPenaltyById(conn, penaltyId) {
-  const [rows] = await conn.query('SELECT * FROM penalty_logs WHERE id = ? FOR UPDATE', [penaltyId]);
+  const [rows] = await conn.query('SELECT * FROM penalty_logs WHERE id = ? FOR UPDATE', [
+    penaltyId,
+  ]);
   return rows[0] || null;
 }
 

@@ -9,9 +9,9 @@ function normalizeProduct(raw) {
   const originalPrice = Number(raw.original_price) || 0;
   const discountPrice = Number(raw.discount_price) || 0;
   const computedDiscount =
-    raw.discount_percent != null
+    raw.discount_percent !== null && raw.discount_percent !== undefined
       ? Number(raw.discount_percent)
-      : raw.discount_percentage != null
+      : raw.discount_percentage !== null && raw.discount_percentage !== undefined
         ? Number(raw.discount_percentage)
         : originalPrice > 0
           ? Math.round(((originalPrice - discountPrice) / originalPrice) * 100)
@@ -32,15 +32,17 @@ function normalizeProduct(raw) {
     sold_stock: Number(raw.sold_stock ?? 0),
     expired_unsold_stock: Number(raw.expired_unsold_stock ?? 0),
     distance_km:
-      raw.distance_km != null
+      raw.distance_km !== null && raw.distance_km !== undefined
         ? Number(raw.distance_km)
-        : raw.store?.distance_km != null
+        : raw.store?.distance_km !== null && raw.store?.distance_km !== undefined
           ? Number(raw.store.distance_km)
           : null,
     store_name: raw.store_name || raw.store?.store_name || raw.store?.name || 'Cửa hàng đối tác',
     store_address: raw.store_address || raw.store?.address || '',
     store_latitude: Number(raw.store_latitude ?? raw.latitude ?? raw.store?.latitude ?? 10.7769),
-    store_longitude: Number(raw.store_longitude ?? raw.longitude ?? raw.store?.longitude ?? 106.7009),
+    store_longitude: Number(
+      raw.store_longitude ?? raw.longitude ?? raw.store?.longitude ?? 106.7009
+    ),
     close_time: raw.close_time || raw.store?.close_time || null,
     cut_off_time: raw.cut_off_time || raw.store?.cut_off_time || null,
     cut_off_minutes: Number(raw.cut_off_minutes ?? raw.store?.cut_off_minutes ?? 45),
@@ -53,11 +55,7 @@ function normalizeOrder(raw) {
   if (!raw) return null;
   const nestedOrder = raw.order ? { ...raw.order } : { ...raw };
   const qrToken =
-    raw.qr_token ||
-    nestedOrder.qr_token ||
-    raw.qr_ticket?.qr_token ||
-    raw.qr_code?.token ||
-    null;
+    raw.qr_token || nestedOrder.qr_token || raw.qr_ticket?.qr_token || raw.qr_code?.token || null;
 
   return {
     ...nestedOrder,
@@ -68,29 +66,23 @@ function normalizeOrder(raw) {
     total_amount: Number(nestedOrder.total_amount ?? nestedOrder.product?.total_amount ?? 0),
     order_saved_kg: Number(nestedOrder.order_saved_kg ?? 0),
     product_name:
-      nestedOrder.product_name ||
-      nestedOrder.product?.name ||
-      'Suất thực phẩm giải cứu',
+      nestedOrder.product_name || nestedOrder.product?.name || 'Suất thực phẩm giải cứu',
     store_name:
       nestedOrder.store_name ||
       nestedOrder.store?.store_name ||
       nestedOrder.store?.name ||
       'Cửa hàng đối tác',
-    store_address:
-      nestedOrder.store_address ||
-      nestedOrder.store?.address ||
-      '',
+    store_address: nestedOrder.store_address || nestedOrder.store?.address || '',
     store_latitude: Number(nestedOrder.store_latitude ?? nestedOrder.store?.latitude ?? 10.7769),
-    store_longitude: Number(nestedOrder.store_longitude ?? nestedOrder.store?.longitude ?? 106.7009),
+    store_longitude: Number(
+      nestedOrder.store_longitude ?? nestedOrder.store?.longitude ?? 106.7009
+    ),
     customer_name:
       nestedOrder.customer_name ||
       nestedOrder.customer?.full_name ||
       nestedOrder.customer?.name ||
       '',
-    customer_phone:
-      nestedOrder.customer_phone ||
-      nestedOrder.customer?.phone ||
-      '',
+    customer_phone: nestedOrder.customer_phone || nestedOrder.customer?.phone || '',
     slot_start: nestedOrder.slot_start || nestedOrder.pickup_slot?.slot_start || null,
     slot_end: nestedOrder.slot_end || nestedOrder.pickup_slot?.slot_end || null,
     qr_token: qrToken,

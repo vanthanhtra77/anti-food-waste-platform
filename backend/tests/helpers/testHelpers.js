@@ -8,12 +8,12 @@ const DEMO_PASSWORD = 'Password@123';
  * Login a user and return { accessToken, cookies, user, res }.
  */
 async function loginAs(email, password = DEMO_PASSWORD) {
-  const res = await request(app)
-    .post('/api/v1/auth/login')
-    .send({ email, password });
+  const res = await request(app).post('/api/v1/auth/login').send({ email, password });
 
   if (res.status !== 200) {
-    throw new Error(`loginAs(${email}) failed with status ${res.status}: ${JSON.stringify(res.body)}`);
+    throw new Error(
+      `loginAs(${email}) failed with status ${res.status}: ${JSON.stringify(res.body)}`
+    );
   }
 
   return {
@@ -27,13 +27,20 @@ async function loginAs(email, password = DEMO_PASSWORD) {
 /**
  * Register a brand-new CUSTOMER and return { accessToken, cookies, user, res }.
  */
-async function registerCustomer({ email, password = DEMO_PASSWORD, full_name, phone = '0909123456' }) {
+async function registerCustomer({
+  email,
+  password = DEMO_PASSWORD,
+  full_name,
+  phone = '0909123456',
+}) {
   const res = await request(app)
     .post('/api/v1/auth/register')
     .send({ email, password, full_name, phone });
 
   if (res.status !== 201) {
-    throw new Error(`registerCustomer(${email}) failed with status ${res.status}: ${JSON.stringify(res.body)}`);
+    throw new Error(
+      `registerCustomer(${email}) failed with status ${res.status}: ${JSON.stringify(res.body)}`
+    );
   }
 
   return {

@@ -92,9 +92,11 @@ async function listMerchantOrders(merchantUserId, queryParams = {}) {
 async function verifyQr(merchantUserId, body = {}) {
   const qrToken = typeof body.qr_token === 'string' ? body.qr_token.trim() : '';
   if (!qrToken) {
-    throw badRequest('Vui lòng cung cấp chuỗi qr_token để xác thực.', ERROR_CODES.VALIDATION_ERROR, [
-      { field: 'qr_token', reason: 'Thiếu mã qr_token', rejected_value: body.qr_token },
-    ]);
+    throw badRequest(
+      'Vui lòng cung cấp chuỗi qr_token để xác thực.',
+      ERROR_CODES.VALIDATION_ERROR,
+      [{ field: 'qr_token', reason: 'Thiếu mã qr_token', rejected_value: body.qr_token }]
+    );
   }
 
   const merchantStore = await checkinRepository.findStoreByOwnerId(merchantUserId);
@@ -223,13 +225,14 @@ async function confirmHandover(merchantUserId, rawOrderId, body = {}) {
   }
 
   let verifiedQr = null;
-  if (body.qr_token !== undefined && body.qr_token !== null && String(body.qr_token).trim() !== '') {
+  if (
+    body.qr_token !== undefined &&
+    body.qr_token !== null &&
+    String(body.qr_token).trim() !== ''
+  ) {
     verifiedQr = verifyQrToken(String(body.qr_token).trim());
     if (!verifiedQr.valid) {
-      throw unauthorized(
-        'Chữ ký số HMAC-SHA256 của vé QR không hợp lệ.',
-        'INVALID_QR_SIGNATURE'
-      );
+      throw unauthorized('Chữ ký số HMAC-SHA256 của vé QR không hợp lệ.', 'INVALID_QR_SIGNATURE');
     }
   }
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -178,9 +178,9 @@ export default function ReservationModal({ product, onClose, onReserved }) {
               <div>
                 <p className="font-extrabold">Tài khoản đang bị tạm khóa đặt giữ (BR-06)</p>
                 <p className="mt-1 leading-relaxed">
-                  Bạn đã tích lũy <strong>{user.active_violations_30d}/3 lỗi</strong> vi phạm trong 30 ngày.
-                  Thời hạn mở khóa: <strong>{formatDateTimeVN(user.penalty_until)}</strong>.
-                  (Bạn vẫn có thể bấm xác nhận để kiểm thử phản hồi lỗi HTTP 403 từ Backend).
+                  Bạn đã tích lũy <strong>{user.active_violations_30d}/3 lỗi</strong> vi phạm trong
+                  30 ngày. Thời hạn mở khóa: <strong>{formatDateTimeVN(user.penalty_until)}</strong>
+                  . (Bạn vẫn có thể bấm xác nhận để kiểm thử phản hồi lỗi HTTP 403 từ Backend).
                 </p>
               </div>
             </div>
@@ -210,12 +210,13 @@ export default function ReservationModal({ product, onClose, onReserved }) {
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-500">
                 <Store className="h-3.5 w-3.5 text-eco-600" />
                 <span className="truncate">{detail.store_name}</span>
-                {detail.reviews?.avg_rating != null && (
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                    <Star className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
-                    {Number(detail.reviews.avg_rating).toFixed(1)} ({detail.reviews.review_count})
-                  </span>
-                )}
+                {detail.reviews?.avg_rating !== null &&
+                  detail.reviews?.avg_rating !== undefined && (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                      <Star className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
+                      {Number(detail.reviews.avg_rating).toFixed(1)} ({detail.reviews.review_count})
+                    </span>
+                  )}
               </div>
               <h4 className="mt-0.5 line-clamp-2 text-sm font-extrabold text-slate-900">
                 {detail.name}
@@ -238,9 +239,13 @@ export default function ReservationModal({ product, onClose, onReserved }) {
               <div className="rounded-2xl border border-slate-200 p-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="text-sm font-extrabold text-slate-900">Số lượng muốn đặt giữ</div>
+                    <div className="text-sm font-extrabold text-slate-900">
+                      Số lượng muốn đặt giữ
+                    </div>
                     <div className="mt-0.5 text-xs text-slate-500">
-                      Tồn kho khả dụng: <strong className="text-eco-700">{detail.available_stock} suất</strong> · Tối đa 5 suất/đơn (BR-01)
+                      Tồn kho khả dụng:{' '}
+                      <strong className="text-eco-700">{detail.available_stock} suất</strong> · Tối
+                      đa 5 suất/đơn (BR-01)
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -270,11 +275,15 @@ export default function ReservationModal({ product, onClose, onReserved }) {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
                   <div className="font-bold text-slate-700">Điều kiện bảo quản</div>
-                  <p className="mt-1 text-slate-600">{detail.storage_condition || 'Theo tiêu chuẩn cửa hàng'}</p>
+                  <p className="mt-1 text-slate-600">
+                    {detail.storage_condition || 'Theo tiêu chuẩn cửa hàng'}
+                  </p>
                 </div>
                 <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
                   <div className="font-bold text-slate-700">Cảnh báo dị ứng (Allergens)</div>
-                  <p className="mt-1 text-slate-600">{detail.allergen_info || 'Không có thông tin dị ứng đặc biệt'}</p>
+                  <p className="mt-1 text-slate-600">
+                    {detail.allergen_info || 'Không có thông tin dị ứng đặc biệt'}
+                  </p>
                 </div>
               </div>
 
@@ -308,9 +317,12 @@ export default function ReservationModal({ product, onClose, onReserved }) {
               ) : slots.length === 0 ? (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-center text-xs text-amber-900">
                   <CalendarClock className="mx-auto mb-2 h-6 w-6 text-urgent-600" />
-                  <p className="font-bold">Hiện chưa có khung giờ nhận hàng phù hợp cho sản phẩm này.</p>
+                  <p className="font-bold">
+                    Hiện chưa có khung giờ nhận hàng phù hợp cho sản phẩm này.
+                  </p>
                   <p className="mt-1 text-amber-800">
-                    Cửa hàng cần thiết lập Pickup Slot còn chỗ và kết thúc trước hạn sử dụng sản phẩm.
+                    Cửa hàng cần thiết lập Pickup Slot còn chỗ và kết thúc trước hạn sử dụng sản
+                    phẩm.
                   </p>
                 </div>
               ) : (
@@ -339,7 +351,9 @@ export default function ReservationModal({ product, onClose, onReserved }) {
                         <div className="flex items-center gap-3">
                           <div
                             className={`flex h-5 w-5 items-center justify-center rounded-full border-2 ${
-                              isSelected ? 'border-eco-700 bg-eco-700 text-white' : 'border-slate-300'
+                              isSelected
+                                ? 'border-eco-700 bg-eco-700 text-white'
+                                : 'border-slate-300'
                             }`}
                           >
                             {isSelected && <CheckCircle2 className="h-3.5 w-3.5" />}
@@ -349,7 +363,9 @@ export default function ReservationModal({ product, onClose, onReserved }) {
                               {formatTimeHM(slot.slot_start)} — {formatTimeHM(slot.slot_end)}
                             </div>
                             <div className="text-[11px] text-slate-500">
-                              Hủy miễn phí trước {formatTimeHM(new Date(Date.parse(slot.slot_end) - 30 * 60000))} (BR-05)
+                              Hủy miễn phí trước{' '}
+                              {formatTimeHM(new Date(Date.parse(slot.slot_end) - 30 * 60000))}{' '}
+                              (BR-05)
                             </div>
                           </div>
                         </div>
@@ -408,25 +424,31 @@ export default function ReservationModal({ product, onClose, onReserved }) {
                   <span className="text-slate-500">Hạn mức đơn đang giữ (BR-01)</span>
                   <span
                     className={`rounded-full px-2 py-0.5 font-extrabold ${
-                      reachedMaxPending ? 'bg-crimson-100 text-crimson-700' : 'bg-eco-100 text-eco-800'
+                      reachedMaxPending
+                        ? 'bg-crimson-100 text-crimson-700'
+                        : 'bg-eco-100 text-eco-800'
                     }`}
                   >
                     {activePending}/2 đơn PENDING
                   </span>
                 </div>
                 <div className="border-t border-slate-200 pt-2.5 flex items-center justify-between">
-                  <span className="text-sm font-bold text-slate-800">Tổng tiền thanh toán COD tại quầy</span>
-                  <span className="text-lg font-black text-eco-700">{formatCurrency(totalAmount)}</span>
+                  <span className="text-sm font-bold text-slate-800">
+                    Tổng tiền thanh toán COD tại quầy
+                  </span>
+                  <span className="text-lg font-black text-eco-700">
+                    {formatCurrency(totalAmount)}
+                  </span>
                 </div>
               </div>
 
               <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-urgent-600" />
                 <div className="leading-relaxed">
-                  <strong>Cam kết chống lãng phí (BR-05 & BR-06):</strong> Sau khi đặt giữ, tồn kho sẽ
-                  được khóa riêng cho bạn. Nếu không đến nhận quá 15 phút sau khung giờ hẹn (No-Show)
-                  hoặc hủy muộn trong vòng 30 phút cuối, hệ thống sẽ ghi nhận +1 lỗi vi phạm. Tích lũy
-                  3 lỗi trong 30 ngày sẽ khóa quyền đặt giữ 7 ngày.
+                  <strong>Cam kết chống lãng phí (BR-05 & BR-06):</strong> Sau khi đặt giữ, tồn kho
+                  sẽ được khóa riêng cho bạn. Nếu không đến nhận quá 15 phút sau khung giờ hẹn
+                  (No-Show) hoặc hủy muộn trong vòng 30 phút cuối, hệ thống sẽ ghi nhận +1 lỗi vi
+                  phạm. Tích lũy 3 lỗi trong 30 ngày sẽ khóa quyền đặt giữ 7 ngày.
                 </div>
               </div>
             </div>

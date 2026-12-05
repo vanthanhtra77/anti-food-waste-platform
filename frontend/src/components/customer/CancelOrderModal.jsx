@@ -1,14 +1,10 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { AlertTriangle, CheckCircle2, ShieldAlert, X } from 'lucide-react';
 import { ordersApi } from '../../api/endpoints';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useServerClock } from '../../hooks/useServerClock';
-import {
-  evaluateCancellationPenalty,
-  formatDateTimeVN,
-  formatTimeHM,
-} from '../../utils/format';
+import { evaluateCancellationPenalty, formatDateTimeVN, formatTimeHM } from '../../utils/format';
 
 const CANCEL_REASONS = [
   'Có việc bận đột xuất không thể qua nhận đúng giờ',
@@ -114,7 +110,8 @@ export default function CancelOrderModal({ order, onClose, onCancelled }) {
                 {evalResult.freeDeadlineMs
                   ? ` (hạn hủy miễn phí: ${formatTimeHM(evalResult.freeDeadlineMs)})`
                   : ''}
-                . Số lượng đặt giữ sẽ được hoàn về <code>available_stock</code> để người khác giải cứu.
+                . Số lượng đặt giữ sẽ được hoàn về <code>available_stock</code> để người khác giải
+                cứu.
               </p>
             </div>
           ) : (
@@ -125,7 +122,8 @@ export default function CancelOrderModal({ order, onClose, onCancelled }) {
               </div>
               <p className="leading-relaxed">
                 Khung giờ nhận hàng đã đi vào 30 phút cuối
-                {evalResult.minutesUntilSlotEnd != null
+                {evalResult.minutesUntilSlotEnd !== null &&
+                evalResult.minutesUntilSlotEnd !== undefined
                   ? ` (còn ${Math.max(0, evalResult.minutesUntilSlotEnd)} phút đến hết khung giờ)`
                   : ''}
                 . Việc hủy sát giờ khiến cửa hàng khó kịp tìm người giải cứu thay thế.

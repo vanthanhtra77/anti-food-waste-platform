@@ -5,11 +5,7 @@ const { query, closePool } = require('../src/config/db');
 const { seedDatabase } = require('../src/database/seed');
 const { runExpirationCycle } = require('../src/worker/expirationWorker');
 const { clearIdempotencyStore } = require('../src/middlewares/idempotencyMiddleware');
-const {
-  loginAs,
-  registerCustomer,
-  assertBr03StockConservation,
-} = require('./helpers/testHelpers');
+const { loginAs, registerCustomer, assertBr03StockConservation } = require('./helpers/testHelpers');
 
 describe('Suite 05: UC-14 Worker Idempotency, BR-06 3-Strike Lock, Admin Waiver & Store Approval', () => {
   jest.setTimeout(30000);
@@ -42,10 +38,9 @@ describe('Suite 05: UC-14 Worker Idempotency, BR-06 3-Strike Lock, Admin Waiver 
     const orderId = reserveRes.body.order.id;
 
     // Backdate order.expires_at into the past to simulate overdue No-Show
-    await query(
-      'UPDATE orders SET expires_at = DATE_SUB(NOW(), INTERVAL 20 MINUTE) WHERE id = ?',
-      [orderId]
-    );
+    await query('UPDATE orders SET expires_at = DATE_SUB(NOW(), INTERVAL 20 MINUTE) WHERE id = ?', [
+      orderId,
+    ]);
 
     // Run worker cycle #1
     const cycle1 = await runExpirationCycle();
@@ -104,9 +99,12 @@ describe('Suite 05: UC-14 Worker Idempotency, BR-06 3-Strike Lock, Admin Waiver 
     }
 
     // After 3rd violation, users.penalty_until must be set (~7 days in the future)
-    const userRows = await query('SELECT penalty_until FROM users WHERE id = ?', [customer.user.id]);
+    const userRows = await query('SELECT penalty_until FROM users WHERE id = ?', [
+      customer.user.id,
+    ]);
     expect(userRows[0].penalty_until).not.toBeNull();
-    const diffDays = (new Date(userRows[0].penalty_until).getTime() - Date.now()) / (24 * 3600 * 1000);
+    const diffDays =
+      (new Date(userRows[0].penalty_until).getTime() - Date.now()) / (24 * 3600 * 1000);
     expect(diffDays).toBeGreaterThan(6.5);
     expect(diffDays).toBeLessThanOrEqual(7.1);
 

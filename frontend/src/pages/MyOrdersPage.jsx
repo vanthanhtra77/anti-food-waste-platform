@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Cloud,
@@ -72,9 +72,7 @@ export default function MyOrdersPage() {
     if (tab === 'ALL') return orders;
     if (tab === 'PENDING') return orders.filter((o) => o.order_status === 'PENDING');
     if (tab === 'COMPLETED') return orders.filter((o) => o.order_status === 'COMPLETED');
-    return orders.filter(
-      (o) => o.order_status !== 'PENDING' && o.order_status !== 'COMPLETED'
-    );
+    return orders.filter((o) => o.order_status !== 'PENDING' && o.order_status !== 'COMPLETED');
   }, [orders, tab]);
 
   const completedSavedKg = useMemo(() => {
@@ -130,7 +128,11 @@ export default function MyOrdersPage() {
                     : 'border-white/20 bg-white/10 text-emerald-100'
               }`}
             >
-              {user?.is_locked ? <Lock className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
+              {user?.is_locked ? (
+                <Lock className="h-3.5 w-3.5" />
+              ) : (
+                <ShieldAlert className="h-3.5 w-3.5" />
+              )}
               <span>
                 Kỷ luật 30 ngày: {user?.active_violations_30d ?? 0}/3 lỗi
                 {user?.is_locked && ` · Khóa đến ${formatDateTimeVN(user.penalty_until)}`}
@@ -176,9 +178,7 @@ export default function MyOrdersPage() {
               <Utensils className="h-4 w-4 text-amber-300" />
               <span>Bữa ăn quy đổi</span>
             </div>
-            <div className="mt-2 text-2xl font-black tabular-nums">
-              {mealsSaved.toFixed(1)} bữa
-            </div>
+            <div className="mt-2 text-2xl font-black tabular-nums">{mealsSaved.toFixed(1)} bữa</div>
             <p className="mt-0.5 text-[11px] text-emerald-100/80">Trung bình 0.40kg / bữa</p>
           </div>
 
@@ -227,7 +227,10 @@ export default function MyOrdersPage() {
       {loading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-32 animate-pulse rounded-3xl bg-white border border-slate-200" />
+            <div
+              key={i}
+              className="h-32 animate-pulse rounded-3xl bg-white border border-slate-200"
+            />
           ))}
         </div>
       ) : filteredOrders.length === 0 ? (
@@ -266,7 +269,9 @@ export default function MyOrdersPage() {
                       <span className="font-mono text-sm font-black text-slate-900">
                         {order.order_code}
                       </span>
-                      <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${meta.badgeClass}`}>
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${meta.badgeClass}`}
+                      >
                         {meta.label}
                       </span>
                       {isPending && (
@@ -287,11 +292,17 @@ export default function MyOrdersPage() {
                       </span>
                       {order.slot_start && order.slot_end && (
                         <span>
-                          Khung nhận: <strong>{formatTimeHM(order.slot_start)} — {formatTimeHM(order.slot_end)}</strong>
+                          Khung nhận:{' '}
+                          <strong>
+                            {formatTimeHM(order.slot_start)} — {formatTimeHM(order.slot_end)}
+                          </strong>
                         </span>
                       )}
                       <span>
-                        Cứu được: <strong className="text-eco-700">{formatWeightKg(order.order_saved_kg)}</strong>
+                        Cứu được:{' '}
+                        <strong className="text-eco-700">
+                          {formatWeightKg(order.order_saved_kg)}
+                        </strong>
                       </span>
                       <span>Đặt lúc: {formatDateTimeVN(order.created_at)}</span>
                     </div>

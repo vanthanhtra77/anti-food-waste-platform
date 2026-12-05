@@ -365,10 +365,9 @@ async function lockSlotById(conn, slotId) {
 }
 
 async function countOrdersReferencingSlot(conn, slotId) {
-  const [rows] = await conn.query(
-    'SELECT COUNT(*) AS cnt FROM orders WHERE pickup_slot_id = ?',
-    [slotId]
-  );
+  const [rows] = await conn.query('SELECT COUNT(*) AS cnt FROM orders WHERE pickup_slot_id = ?', [
+    slotId,
+  ]);
   return Number(rows[0].cnt || 0);
 }
 

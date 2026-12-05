@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   Clock,
@@ -56,9 +56,7 @@ export default function Navbar() {
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-base font-extrabold tracking-tight text-white">
-                EcoRescue
-              </span>
+              <span className="text-base font-extrabold tracking-tight text-white">EcoRescue</span>
               <span className="hidden rounded-full border border-emerald-300/30 bg-emerald-400/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-100 sm:inline-block">
                 Anti-Food Waste
               </span>
@@ -214,7 +212,9 @@ export default function Navbar() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs">
                     <div className="font-bold text-white">{user.full_name}</div>
-                    <div className="text-emerald-200">{user.email} ({user.role})</div>
+                    <div className="text-emerald-200">
+                      {user.email} ({user.role})
+                    </div>
                   </div>
                   <button
                     type="button"
