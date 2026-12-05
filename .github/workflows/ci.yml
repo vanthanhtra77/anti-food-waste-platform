@@ -38,7 +38,7 @@ jobs:
         run: npm run format:check
 
   frontend-lint-build:
-    name: Frontend Lint, Format & Build
+    name: Frontend Lint, Format, Unit Tests & Build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -63,11 +63,14 @@ jobs:
       - name: Check Prettier formatting
         run: npm run format:check
 
+      - name: Run Frontend Unit Tests
+        run: npm run test:unit
+
       - name: Build production SPA bundle
         run: npm run build
 
   backend-mysql-tests:
-    name: Backend Integration Tests (MySQL 8.0)
+    name: Backend Unit, Integration & Coverage Tests (MySQL 8.0)
     runs-on: ubuntu-latest
     needs: [backend-lint]
     services:
@@ -117,8 +120,96 @@ jobs:
       - name: Install backend dependencies
         run: npm ci
 
+      - name: Run Backend Unit Tests
+        run: npm run test:unit
+
       - name: Initialize schema and seed MySQL 8.0
         run: npm run db:seed
 
-      - name: Run Jest + Supertest integration suite
-        run: npm test
+      - name: Run Jest + Supertest Integration & Coverage Suite
+        run: npm run test:coverage
+
+  docker-compose-smoke:
+    name: Docker Compose Production Smoke Test
+    runs-on: ubuntu-latest
+    needs: [backend-lint, frontend-lint-build]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend dependencies for DB seed
+        working-directory: backend
+        run: npm ci
+
+      - name: Create production .env for Docker Compose
+        run: |
+          cat << 'EOF' > .env
+          DB_NAME=anti_food_waste_db
+          DB_PASSWORD=ci_mysql_prod_password_2026
+          BACKEND_PORT=4000
+          NGINX_PORT=80
+          JWT_ACCESS_SECRET=ci_prod_access_secret_key_ecorescue_random_64chars_0123456789abcd
+          JWT_REFRESH_SECRET=ci_prod_refresh_secret_key_ecorescue_random_64chars_0123456789ef
+          QR_HMAC_SECRET=ci_prod_qr_hmac_secret_key_ecorescue_random_64chars_0123456789gh
+          CORS_ORIGIN=http://127.0.0.1,http://localhost
+          TRUST_PROXY=1
+          LOG_LEVEL=info
+          METRICS_ENABLED=true
+          TZ=Asia/Ho_Chi_Minh
+          EOF
+
+      - name: Build and start 4-container production stack
+        run: docker compose up -d --build
+
+      - name: Wait for all containers to become healthy
+        run: |
+          for i in $(seq 1 45); do
+            MYSQL_HEALTH=$(docker inspect --format='{{.State.Health.Status}}' afw_mysql 2>/dev/null || echo "starting")
+            BACKEND_HEALTH=$(docker inspect --format='{{.State.Health.Status}}' afw_backend 2>/dev/null || echo "starting")
+            WORKER_HEALTH=$(docker inspect --format='{{.State.Health.Status}}' afw_worker 2>/dev/null || echo "starting")
+            NGINX_HEALTH=$(docker inspect --format='{{.State.Health.Status}}' afw_nginx 2>/dev/null || echo "starting")
+            echo "Attempt $i: mysql=$MYSQL_HEALTH backend=$BACKEND_HEALTH worker=$WORKER_HEALTH nginx=$NGINX_HEALTH"
+            if [ "$MYSQL_HEALTH" = "healthy" ] && [ "$BACKEND_HEALTH" = "healthy" ] && [ "$WORKER_HEALTH" = "healthy" ] && [ "$NGINX_HEALTH" = "healthy" ]; then
+              echo "All 4 containers are healthy!"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Containers did not become healthy in time"
+          docker compose ps
+          docker compose logs --tail=100
+          exit 1
+
+      - name: Seed dynamic demo data into Docker MySQL 8.0
+        working-directory: backend
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: ci_mysql_prod_password_2026
+          DB_NAME: anti_food_waste_db
+          QR_HMAC_SECRET: ci_prod_qr_hmac_secret_key_ecorescue_random_64chars_0123456789gh
+        run: npm run db:seed
+
+      - name: Run 7-check Production Smoke Test via Nginx (:80)
+        env:
+          API_BASE_URL: http://127.0.0.1/api/v1
+          FRONTEND_URL: http://127.0.0.1
+        run: node backend/scripts/smokeTest.js
+
+      - name: Show Docker Compose status and logs
+        if: always()
+        run: |
+          docker compose ps
+          docker compose logs --tail=40
+
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v

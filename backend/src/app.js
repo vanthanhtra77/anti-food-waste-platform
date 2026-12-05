@@ -3,11 +3,19 @@ const cors = require('cors');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const env = require('./config/env');
+const { requestMonitor } = require('./middlewares/requestMonitor');
 const serverTimeMiddleware = require('./middlewares/serverTimeMiddleware');
 const { notFoundHandler, errorHandler } = require('./middlewares/errorHandler');
 const v1Router = require('./routes/v1');
 
 const app = express();
+
+if (env.TRUST_PROXY) {
+  app.set('trust proxy', env.TRUST_PROXY);
+}
+
+// Request tracing (X-Request-Id), latency telemetry & structured JSON logging
+app.use(requestMonitor);
 
 // Security & CORS
 app.use(
@@ -36,7 +44,12 @@ app.use(
       return callback(null, false);
     },
     credentials: true,
-    exposedHeaders: ['X-Server-Time', 'X-Server-Timestamp', 'X-Idempotency-Replayed'],
+    exposedHeaders: [
+      'X-Request-Id',
+      'X-Server-Time',
+      'X-Server-Timestamp',
+      'X-Idempotency-Replayed',
+    ],
   })
 );
 

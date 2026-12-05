@@ -1,6 +1,6 @@
 {
   "name": "anti-food-waste-backend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Backend API & Expiration Worker for Anti-Food Waste Platform (SEPR)",
   "type": "commonjs",
   "main": "src/server.js",
@@ -8,12 +8,17 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "worker": "node src/worker/expirationWorker.js",
+    "worker:daemon": "node src/worker/expirationWorker.js --daemon",
+    "smoke": "node scripts/smokeTest.js",
     "db:seed": "node src/database/seed.js",
     "test": "jest --runInBand --forceExit",
-    "lint": "eslint src tests --max-warnings 0",
-    "lint:fix": "eslint src tests --fix",
-    "format:check": "prettier --check \"src/**/*.js\" \"tests/**/*.js\" eslint.config.js",
-    "format": "prettier --write \"src/**/*.js\" \"tests/**/*.js\" eslint.config.js"
+    "test:unit": "jest tests/unit --runInBand",
+    "test:integration": "jest --testPathIgnorePatterns=tests/unit --runInBand --forceExit",
+    "test:coverage": "jest --coverage --runInBand --forceExit",
+    "lint": "eslint src tests scripts --max-warnings 0",
+    "lint:fix": "eslint src tests scripts --fix",
+    "format:check": "prettier --check \"src/**/*.js\" \"tests/**/*.js\" \"scripts/**/*.js\" eslint.config.js",
+    "format": "prettier --write \"src/**/*.js\" \"tests/**/*.js\" \"scripts/**/*.js\" eslint.config.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

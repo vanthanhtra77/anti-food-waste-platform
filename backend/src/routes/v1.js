@@ -1,9 +1,56 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
+const env = require('../config/env');
 const { query } = require('../config/db');
+const { getMetricsSnapshot } = require('../middlewares/requestMonitor');
+const { getWorkerStatus } = require('../worker/expirationWorker');
+const { AppError, notFound, ERROR_CODES } = require('../utils/problemDetails');
 
 const router = express.Router();
+
+function bytesToMb(bytes) {
+  return Math.round((bytes / (1024 * 1024)) * 100) / 100;
+}
+
+function formatPrometheusMetrics({ uptimeSeconds, mem, http, worker }) {
+  const lines = [
+    '# HELP afw_process_uptime_seconds Process uptime in seconds.',
+    '# TYPE afw_process_uptime_seconds gauge',
+    `afw_process_uptime_seconds ${uptimeSeconds}`,
+    '# HELP afw_process_memory_rss_bytes Resident set size memory in bytes.',
+    '# TYPE afw_process_memory_rss_bytes gauge',
+    `afw_process_memory_rss_bytes ${mem.rss}`,
+    '# HELP afw_process_memory_heap_used_bytes V8 heap used memory in bytes.',
+    '# TYPE afw_process_memory_heap_used_bytes gauge',
+    `afw_process_memory_heap_used_bytes ${mem.heapUsed}`,
+    '# HELP afw_http_requests_total Total number of HTTP requests handled.',
+    '# TYPE afw_http_requests_total counter',
+    `afw_http_requests_total ${http.total_requests}`,
+    '# HELP afw_http_requests_in_flight Current number of in-flight HTTP requests.',
+    '# TYPE afw_http_requests_in_flight gauge',
+    `afw_http_requests_in_flight ${http.in_flight}`,
+    '# HELP afw_http_requests_by_status_total Total HTTP requests partitioned by status class.',
+    '# TYPE afw_http_requests_by_status_total counter',
+    `afw_http_requests_by_status_total{class="2xx"} ${http.status_counts['2xx']}`,
+    `afw_http_requests_by_status_total{class="3xx"} ${http.status_counts['3xx']}`,
+    `afw_http_requests_by_status_total{class="4xx"} ${http.status_counts['4xx']}`,
+    `afw_http_requests_by_status_total{class="5xx"} ${http.status_counts['5xx']}`,
+    '# HELP afw_http_request_duration_ms_avg Average HTTP request latency in milliseconds.',
+    '# TYPE afw_http_request_duration_ms_avg gauge',
+    `afw_http_request_duration_ms_avg ${http.latency_ms.avg}`,
+    '# HELP afw_http_request_duration_ms_max Maximum HTTP request latency in milliseconds.',
+    '# TYPE afw_http_request_duration_ms_max gauge',
+    `afw_http_request_duration_ms_max ${http.latency_ms.max}`,
+    '# HELP afw_worker_cycles_total Total completed expiration worker cycles.',
+    '# TYPE afw_worker_cycles_total counter',
+    `afw_worker_cycles_total ${worker.total_cycles}`,
+    '# HELP afw_worker_errors_total Total failed expiration worker cycles.',
+    '# TYPE afw_worker_errors_total counter',
+    `afw_worker_errors_total ${worker.total_errors}`,
+  ];
+  return `${lines.join('\n')}\n`;
+}
 
 /**
  * Safely mount a feature module router if its file exists.
@@ -28,18 +75,81 @@ function safeMount(targetRouter, mountPath, relativeModulePath) {
   return true;
 }
 
-// Health check endpoint
+// Health check endpoint with DB latency, process memory & worker telemetry
 router.get('/health', async (req, res, next) => {
   try {
+    const startNs = process.hrtime.bigint();
     await query('SELECT 1 AS ok');
+    const dbLatencyMs = Math.round((Number(process.hrtime.bigint() - startNs) / 1e6) * 100) / 100;
+    const mem = process.memoryUsage();
+
     return res.status(200).json({
       status: 'ok',
       server_time: new Date().toISOString(),
       db: 'connected',
+      version: env.APP_VERSION,
+      environment: env.NODE_ENV,
+      uptime_seconds: Math.round(process.uptime() * 100) / 100,
+      db_latency_ms: dbLatencyMs,
+      memory_mb: {
+        rss: bytesToMb(mem.rss),
+        heap_used: bytesToMb(mem.heapUsed),
+        heap_total: bytesToMb(mem.heapTotal),
+      },
+      worker: getWorkerStatus(),
     });
-  } catch (err) {
-    return next(err);
+  } catch (_err) {
+    return next(
+      new AppError(
+        503,
+        ERROR_CODES.SERVICE_UNAVAILABLE,
+        'Không thể kết nối cơ sở dữ liệu MySQL để kiểm tra sức khỏe hệ thống.'
+      )
+    );
   }
+});
+
+// Operational metrics endpoint (JSON default or ?format=prometheus)
+router.get('/metrics', (req, res, next) => {
+  if (!env.METRICS_ENABLED) {
+    return next(
+      notFound('Endpoint metrics đã bị vô hiệu hóa trong cấu hình.', ERROR_CODES.RESOURCE_NOT_FOUND)
+    );
+  }
+
+  const http = getMetricsSnapshot();
+  const mem = process.memoryUsage();
+  const uptimeSeconds = Math.round(process.uptime() * 100) / 100;
+  const worker = getWorkerStatus();
+
+  if (String(req.query.format || '').toLowerCase() === 'prometheus') {
+    res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).end(formatPrometheusMetrics({ uptimeSeconds, mem, http, worker }));
+  }
+
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(200).json({
+    service: 'anti-food-waste-backend',
+    version: env.APP_VERSION,
+    environment: env.NODE_ENV,
+    server_time: new Date().toISOString(),
+    process: {
+      uptime_seconds: uptimeSeconds,
+      memory_bytes: {
+        rss: mem.rss,
+        heap_used: mem.heapUsed,
+        heap_total: mem.heapTotal,
+      },
+      memory_mb: {
+        rss: bytesToMb(mem.rss),
+        heap_used: bytesToMb(mem.heapUsed),
+        heap_total: bytesToMb(mem.heapTotal),
+      },
+    },
+    http,
+    worker,
+  });
 });
 
 // Wave 1 modules

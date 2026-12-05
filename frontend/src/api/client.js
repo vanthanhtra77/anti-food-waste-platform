@@ -80,8 +80,10 @@ export function extractApiError(
   };
 }
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
 const api = axios.create({
-  baseURL: '/api/v1',
+  baseURL: API_BASE_URL,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
@@ -135,7 +137,7 @@ api.interceptors.response.use(
       try {
         if (!refreshPromise) {
           refreshPromise = axios
-            .post('/api/v1/auth/refresh', {}, { withCredentials: true })
+            .post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true })
             .then((res) => {
               syncClockFromResponse(res);
               const unwrapped = unwrapPayload(res.data);

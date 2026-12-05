@@ -1,4 +1,5 @@
 const cron = require('node-cron');
+const env = require('../config/env');
 const { query, withTransaction, closePool } = require('../config/db');
 
 const MAX_ORDERS_PER_CYCLE = 500;
@@ -7,6 +8,15 @@ const NO_SHOW_CANCEL_REASON = 'Quá hạn nhận hàng (No-Show) - Worker tự �
 
 let cronTask = null;
 let isRunning = false;
+
+const workerState = {
+  lastRunAt: null,
+  lastDurationMs: null,
+  lastStats: null,
+  totalCycles: 0,
+  totalErrors: 0,
+  lastError: null,
+};
 
 /**
  * Step A: Process a single expired PENDING order in an isolated transaction
@@ -196,33 +206,72 @@ async function expireOutdatedProducts() {
  * }>}
  */
 async function runExpirationCycle() {
+  const startNs = process.hrtime.bigint();
   let processedOrders = 0;
   let penaltiesCreated = 0;
   let accountsLocked = 0;
 
-  // Step A: Drain expired PENDING orders in isolated sub-transactions
-  for (let i = 0; i < MAX_ORDERS_PER_CYCLE; i += 1) {
-    const stepResult = await processNextExpiredOrder();
-    if (!stepResult.processed) {
-      break;
+  try {
+    // Step A: Drain expired PENDING orders in isolated sub-transactions
+    for (let i = 0; i < MAX_ORDERS_PER_CYCLE; i += 1) {
+      const stepResult = await processNextExpiredOrder();
+      if (!stepResult.processed) {
+        break;
+      }
+      processedOrders += 1;
+      if (stepResult.penaltyCreated) {
+        penaltiesCreated += 1;
+      }
+      if (stepResult.accountLocked) {
+        accountsLocked += 1;
+      }
     }
-    processedOrders += 1;
-    if (stepResult.penaltyCreated) {
-      penaltiesCreated += 1;
-    }
-    if (stepResult.accountLocked) {
-      accountsLocked += 1;
-    }
+
+    // Step B: Sweep ACTIVE products whose expiry_time <= NOW()
+    const expiredProducts = await expireOutdatedProducts();
+
+    const stats = {
+      processed_orders: processedOrders,
+      penalties_created: penaltiesCreated,
+      accounts_locked: accountsLocked,
+      expired_products: expiredProducts,
+    };
+
+    const durationMs = Math.round((Number(process.hrtime.bigint() - startNs) / 1e6) * 100) / 100;
+    workerState.lastRunAt = new Date().toISOString();
+    workerState.lastDurationMs = durationMs;
+    workerState.lastStats = stats;
+    workerState.totalCycles += 1;
+    workerState.lastError = null;
+
+    return stats;
+  } catch (err) {
+    const durationMs = Math.round((Number(process.hrtime.bigint() - startNs) / 1e6) * 100) / 100;
+    const nowIso = new Date().toISOString();
+    workerState.lastRunAt = nowIso;
+    workerState.lastDurationMs = durationMs;
+    workerState.totalErrors += 1;
+    workerState.lastError = {
+      message: err && err.message ? err.message : String(err),
+      at: nowIso,
+    };
+    throw err;
   }
+}
 
-  // Step B: Sweep ACTIVE products whose expiry_time <= NOW()
-  const expiredProducts = await expireOutdatedProducts();
-
+/**
+ * Returns operational telemetry for the background Expiration Worker.
+ */
+function getWorkerStatus() {
   return {
-    processed_orders: processedOrders,
-    penalties_created: penaltiesCreated,
-    accounts_locked: accountsLocked,
-    expired_products: expiredProducts,
+    running: isRunning,
+    scheduled: Boolean(cronTask),
+    total_cycles: workerState.totalCycles,
+    total_errors: workerState.totalErrors,
+    last_run_at: workerState.lastRunAt,
+    last_duration_ms: workerState.lastDurationMs,
+    last_stats: workerState.lastStats ? { ...workerState.lastStats } : null,
+    last_error: workerState.lastError ? { ...workerState.lastError } : null,
   };
 }
 
@@ -241,11 +290,28 @@ function startWorker() {
     isRunning = true;
     try {
       const stats = await runExpirationCycle();
-      if (stats.processed_orders > 0 || stats.expired_products > 0) {
-        console.log('[ExpirationWorker] Cycle completed:', stats);
+      if (stats.processed_orders > 0 || stats.expired_products > 0 || env.LOG_LEVEL === 'debug') {
+        console.log(
+          JSON.stringify({
+            timestamp: new Date().toISOString(),
+            level: 'info',
+            component: 'expiration_worker',
+            event: 'cycle_completed',
+            duration_ms: workerState.lastDurationMs,
+            stats,
+          })
+        );
       }
     } catch (err) {
-      console.error('[ExpirationWorker] Cycle failed:', err);
+      console.error(
+        JSON.stringify({
+          timestamp: new Date().toISOString(),
+          level: 'error',
+          component: 'expiration_worker',
+          event: 'cycle_failed',
+          error: err && err.message ? err.message : String(err),
+        })
+      );
     } finally {
       isRunning = false;
     }
@@ -295,6 +361,7 @@ if (require.main === module) {
 
 module.exports = {
   runExpirationCycle,
+  getWorkerStatus,
   startWorker,
   stopWorker,
 };

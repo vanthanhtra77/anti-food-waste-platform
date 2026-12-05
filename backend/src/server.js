@@ -4,6 +4,8 @@ const env = require('./config/env');
 const { closePool } = require('./config/db');
 const app = require('./app');
 
+env.validateEnv();
+
 let workerHandle = null;
 
 function maybeStartWorker() {
