@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Cloud,
+  Gift,
   Leaf,
   Lock,
   QrCode,
@@ -33,8 +34,8 @@ import {
 
 const TABS = [
   { id: 'ALL', label: 'Tất cả đơn' },
-  { id: 'PENDING', label: 'Đang chờ lấy (PENDING)' },
-  { id: 'COMPLETED', label: 'Đã nhận (COMPLETED)' },
+  { id: 'PENDING', label: 'Đang chờ nhận' },
+  { id: 'COMPLETED', label: 'Đã giải cứu xong' },
   { id: 'OTHER', label: 'Đã hủy / Quá hạn' },
 ];
 
@@ -92,7 +93,6 @@ export default function MyOrdersPage() {
       const ticket = await ordersApi.getOrderTicket(order.id);
       setActiveTicket(ticket);
     } catch (err) {
-      // Fallback to inline qr_token if already on order
       if (order.qr_token) {
         setActiveTicket({ order, qr_token: order.qr_token });
       } else {
@@ -106,15 +106,15 @@ export default function MyOrdersPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
       {/* Eco Impact Dashboard */}
-      <section className="rounded-3xl bg-gradient-to-br from-eco-800 via-eco-700 to-emerald-600 p-6 text-white shadow-lg">
+      <section className="rounded-3xl bg-gradient-to-br from-eco-800 via-eco-700 to-teal-700 p-6 text-white shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-emerald-100">
               <Leaf className="h-3.5 w-3.5" />
-              <span>Tác động Môi trường của {user?.full_name}</span>
+              <span>Hành trình sống xanh của {user?.full_name}</span>
             </div>
             <h1 className="mt-2 text-2xl font-black tracking-tight">
-              Đơn hàng giải cứu & Hành trình Xanh
+              Đơn hàng giải cứu & Tác động môi trường
             </h1>
           </div>
 
@@ -134,8 +134,8 @@ export default function MyOrdersPage() {
                 <ShieldAlert className="h-3.5 w-3.5" />
               )}
               <span>
-                Kỷ luật 30 ngày: {user?.active_violations_30d ?? 0}/3 lỗi
-                {user?.is_locked && ` · Khóa đến ${formatDateTimeVN(user.penalty_until)}`}
+                Lịch sử đúng hẹn 30 ngày: {user?.active_violations_30d ?? 0}/3 lần lưu ý
+                {user?.is_locked && ` · Mở lại vào ${formatDateTimeVN(user.penalty_until)}`}
               </span>
             </div>
 
@@ -159,7 +159,9 @@ export default function MyOrdersPage() {
             <div className="mt-2 text-2xl font-black tabular-nums">
               {formatWeightKg(completedSavedKg)}
             </div>
-            <p className="mt-0.5 text-[11px] text-emerald-100/80">Tổng từ các đơn COMPLETED</p>
+            <p className="mt-0.5 text-[11px] text-emerald-100/80">
+              Tổng từ các đơn đã nhận thành công
+            </p>
           </div>
 
           <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
@@ -170,7 +172,9 @@ export default function MyOrdersPage() {
             <div className="mt-2 text-2xl font-black tabular-nums">
               {co2SavedKg.toFixed(2)} kg CO₂e
             </div>
-            <p className="mt-0.5 text-[11px] text-emerald-100/80">Chuẩn FAO: 1kg = 2.5kg CO₂e</p>
+            <p className="mt-0.5 text-[11px] text-emerald-100/80">
+              Quy đổi chuẩn: 1kg = 2.5kg CO₂e
+            </p>
           </div>
 
           <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
@@ -179,7 +183,7 @@ export default function MyOrdersPage() {
               <span>Bữa ăn quy đổi</span>
             </div>
             <div className="mt-2 text-2xl font-black tabular-nums">{mealsSaved.toFixed(1)} bữa</div>
-            <p className="mt-0.5 text-[11px] text-emerald-100/80">Trung bình 0.40kg / bữa</p>
+            <p className="mt-0.5 text-[11px] text-emerald-100/80">Trung bình 0.40 kg mỗi bữa ăn</p>
           </div>
 
           <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
@@ -190,7 +194,7 @@ export default function MyOrdersPage() {
             <div className="mt-2 text-2xl font-black tabular-nums">
               {treesEquivalent.toFixed(2)} cây/năm
             </div>
-            <p className="mt-0.5 text-[11px] text-emerald-100/80">Hấp thụ ~21.77kg CO₂/năm</p>
+            <p className="mt-0.5 text-[11px] text-emerald-100/80">Hấp thụ ~21.77 kg CO₂/năm</p>
           </div>
         </div>
       </section>
@@ -216,7 +220,7 @@ export default function MyOrdersPage() {
 
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-eco-50 px-4 py-2 text-xs font-extrabold text-eco-800 border border-eco-200 hover:bg-eco-100"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-eco-200 bg-eco-50 px-4 py-2 text-xs font-extrabold text-eco-800 hover:bg-eco-100"
         >
           <ShoppingBag className="h-3.5 w-3.5" />
           <span>Khám phá thêm món</span>
@@ -229,7 +233,7 @@ export default function MyOrdersPage() {
           {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-32 animate-pulse rounded-3xl bg-white border border-slate-200"
+              className="h-32 animate-pulse rounded-3xl border border-slate-200 bg-white"
             />
           ))}
         </div>
@@ -240,7 +244,7 @@ export default function MyOrdersPage() {
             Chưa có đơn hàng nào trong mục này
           </h3>
           <p className="mt-1 text-xs text-slate-500">
-            Hãy khám phá các món ăn cận hạn gần bạn và bắt đầu đặt giữ ngay hôm nay!
+            Hãy khám phá các món ăn cận hạn quanh TP. Quy Nhơn và bắt đầu giải cứu ngay hôm nay!
           </p>
           <Link
             to="/"
@@ -255,12 +259,19 @@ export default function MyOrdersPage() {
             const meta = ORDER_STATUS_META[order.order_status] || ORDER_STATUS_META.PENDING;
             const isPending = order.order_status === 'PENDING';
             const isCompleted = order.order_status === 'COMPLETED';
+            const isCancelledOrExpired = !isPending && !isCompleted;
+            const isFreeRescue = Boolean(
+              order.is_free_rescue || Number(order.total_amount ?? 0) === 0
+            );
             const remaining = isPending ? getRemainingSeconds(order.expires_at, nowMs) : 0;
+            const isExpiredLocal = isPending && remaining <= 0;
 
             return (
               <div
                 key={order.id}
-                className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md"
+                className={`rounded-3xl border bg-white p-5 shadow-sm transition hover:shadow-md ${
+                  isFreeRescue ? 'border-teal-200' : 'border-slate-200'
+                }`}
               >
                 <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                   {/* Left Order Info */}
@@ -274,11 +285,22 @@ export default function MyOrdersPage() {
                       >
                         {meta.label}
                       </span>
-                      {isPending && (
-                        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-900 tabular-nums">
-                          Còn {remaining > 0 ? formatCountdown(remaining) : 'Hết hạn'}
+                      {isFreeRescue && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 border border-teal-200 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
+                          <Gift className="h-3 w-3" />
+                          Suất 0đ cộng đồng
                         </span>
                       )}
+                      {isPending &&
+                        (remaining > 0 ? (
+                          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-900 tabular-nums">
+                            Còn {formatCountdown(remaining)}
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-crimson-200 bg-crimson-100 px-2.5 py-0.5 text-[11px] font-bold text-crimson-700">
+                            Đã quá hạn nhận
+                          </span>
+                        ))}
                     </div>
 
                     <h3 className="text-base font-extrabold text-slate-900">
@@ -298,12 +320,28 @@ export default function MyOrdersPage() {
                           </strong>
                         </span>
                       )}
-                      <span>
-                        Cứu được:{' '}
-                        <strong className="text-eco-700">
-                          {formatWeightKg(order.order_saved_kg)}
-                        </strong>
-                      </span>
+                      {isCompleted ? (
+                        <span>
+                          Cứu được:{' '}
+                          <strong className="text-eco-700">
+                            {formatWeightKg(order.order_saved_kg)}
+                          </strong>
+                        </span>
+                      ) : isPending ? (
+                        <span>
+                          Dự kiến cứu:{' '}
+                          <strong className="text-amber-700">
+                            {formatWeightKg(order.order_saved_kg)}
+                          </strong>
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">
+                          Khối lượng:{' '}
+                          <strong className="font-semibold text-slate-500">
+                            {formatWeightKg(order.order_saved_kg)}
+                          </strong>
+                        </span>
+                      )}
                       <span>Đặt lúc: {formatDateTimeVN(order.created_at)}</span>
                     </div>
 
@@ -312,16 +350,38 @@ export default function MyOrdersPage() {
                         Lý do / Ghi chú: {order.cancel_reason}
                       </p>
                     )}
+                    {isExpiredLocal && (
+                      <p className="text-[11px] font-medium text-crimson-600">
+                        Đơn đã quá hạn nhận hàng — vui lòng nhấn &ldquo;Làm mới&rdquo; để cập nhật
+                        trạng thái mới nhất.
+                      </p>
+                    )}
                   </div>
 
-                  {/* Right COD & Actions */}
+                  {/* Right Price & Actions */}
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3 md:flex-col md:items-end md:border-t-0 md:pt-0">
                     <div className="text-left md:text-right">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Tiền COD tại quầy
+                        {isCancelledOrExpired
+                          ? order.order_status === 'EXPIRED'
+                            ? 'Giá trị đơn (quá hạn)'
+                            : 'Giá trị đơn (đã hủy)'
+                          : isFreeRescue
+                            ? 'Chi phí tại quầy'
+                            : isCompleted
+                              ? 'Đã thanh toán tại quầy'
+                              : 'Thanh toán tại quầy'}
                       </div>
-                      <div className="text-lg font-black text-eco-700">
-                        {formatCurrency(order.total_amount)}
+                      <div
+                        className={`text-lg font-black ${
+                          isCancelledOrExpired
+                            ? 'text-slate-400 line-through'
+                            : isFreeRescue
+                              ? 'text-teal-700'
+                              : 'text-eco-700'
+                        }`}
+                      >
+                        {isFreeRescue ? 'Miễn phí 0đ' : formatCurrency(order.total_amount)}
                       </div>
                     </div>
 
@@ -332,7 +392,11 @@ export default function MyOrdersPage() {
                             type="button"
                             disabled={loadingTicketId === order.id}
                             onClick={() => handleOpenTicket(order)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-eco-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-eco-800 disabled:opacity-50"
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-sm disabled:opacity-50 ${
+                              isFreeRescue
+                                ? 'bg-teal-600 hover:bg-teal-700'
+                                : 'bg-eco-700 hover:bg-eco-800'
+                            }`}
                           >
                             <QrCode className="h-3.5 w-3.5" />
                             <span>{loadingTicketId === order.id ? 'Đang tải...' : 'Mở vé QR'}</span>
@@ -340,8 +404,14 @@ export default function MyOrdersPage() {
 
                           <button
                             type="button"
+                            disabled={isExpiredLocal}
+                            title={
+                              isExpiredLocal
+                                ? 'Đơn đã quá hạn nhận — nhấn Làm mới để cập nhật trạng thái'
+                                : 'Hủy đơn hàng này'
+                            }
                             onClick={() => setCancellingOrder(order)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-crimson-200 bg-crimson-50 px-3.5 py-2 text-xs font-bold text-crimson-700 hover:bg-crimson-100"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-crimson-200 bg-crimson-50 px-3.5 py-2 text-xs font-bold text-crimson-700 hover:bg-crimson-100 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <XCircle className="h-3.5 w-3.5" />
                             <span>Hủy đơn</span>
@@ -361,7 +431,7 @@ export default function MyOrdersPage() {
                       )}
 
                       {isCompleted && order.has_review && (
-                        <span className="inline-flex items-center gap-1 rounded-xl bg-eco-50 px-3 py-1.5 text-xs font-bold text-eco-700 border border-eco-200">
+                        <span className="inline-flex items-center gap-1 rounded-xl border border-eco-200 bg-eco-50 px-3 py-1.5 text-xs font-bold text-eco-700">
                           <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
                           <span>Đã đánh giá</span>
                         </span>

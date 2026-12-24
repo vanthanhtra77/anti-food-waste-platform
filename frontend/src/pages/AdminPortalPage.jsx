@@ -7,7 +7,9 @@ import {
   FolderKanban,
   Leaf,
   Lock,
+  MapPin,
   Plus,
+  Recycle,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -24,14 +26,56 @@ import {
   formatCurrency,
   formatDateTimeVN,
   formatWeightKg,
+  getServerNowMs,
+  parseDateMs,
   STORE_APPROVAL_META,
 } from '../utils/format';
+
+const DEFAULT_WAIVED_REASON =
+  'Khách hàng cung cấp bằng chứng sự cố bất khả kháng (mưa bão / cửa hàng đóng sớm)';
+
+function isSafeHttpUrl(url) {
+  return typeof url === 'string' && /^https?:\/\//i.test(url.trim());
+}
 
 const ADMIN_TABS = [
   { id: 'stores', label: 'Kiểm duyệt Cửa hàng', Icon: Store },
   { id: 'categories', label: 'Quản lý Danh mục', Icon: FolderKanban },
-  { id: 'penalties', label: 'Chế tài & Miễn phạt (BR-06)', Icon: ShieldAlert },
+  { id: 'penalties', label: 'Khiếu nại & Miễn giảm phạt', Icon: ShieldAlert },
 ];
+
+const PENALTY_FILTER_LABELS = {
+  ALL: 'Tất cả',
+  ACTIVE: 'Đang hiệu lực',
+  SERVED: 'Đã chấp hành',
+  WAIVED: 'Đã miễn giảm',
+};
+
+const PENALTY_STATUS_META = {
+  ACTIVE: {
+    label: 'Đang hiệu lực',
+    badgeClass: 'border-crimson-200 bg-crimson-50 text-crimson-700',
+  },
+  SERVED: {
+    label: 'Đã chấp hành',
+    badgeClass: 'border-slate-200 bg-slate-100 text-slate-700',
+  },
+  WAIVED: {
+    label: 'Đã miễn giảm',
+    badgeClass: 'border-eco-200 bg-eco-50 text-eco-800',
+  },
+};
+
+const VIOLATION_TYPE_META = {
+  NO_SHOW: {
+    label: 'Không đến nhận hàng',
+    badgeClass: 'bg-crimson-50 text-crimson-700',
+  },
+  LATE_CANCEL: {
+    label: 'Hủy đơn sát giờ',
+    badgeClass: 'bg-amber-50 text-amber-800',
+  },
+};
 
 export default function AdminPortalPage() {
   const toast = useToast();
@@ -50,12 +94,26 @@ export default function AdminPortalPage() {
   const [catForm, setCatForm] = useState({ id: null, name: '', description: '', is_active: true });
   const [savingCat, setSavingCat] = useState(false);
 
+  // Action confirmation modal & loading guard (Store approval / Category delete)
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+
   // Waive Penalty Modal State
   const [waivingPenalty, setWaivingPenalty] = useState(null);
-  const [waivedReason, setWaivedReason] = useState(
-    'Khách hàng cung cấp bằng chứng sự cố bất khả kháng (mưa bão / cửa hàng đóng sớm)'
-  );
+  const [waivedReason, setWaivedReason] = useState(DEFAULT_WAIVED_REASON);
   const [submittingWaive, setSubmittingWaive] = useState(false);
+
+  useEffect(() => {
+    if (!waivingPenalty && !confirmAction) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (waivingPenalty) setWaivingPenalty(null);
+        if (confirmAction) setConfirmAction(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [waivingPenalty, confirmAction]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -101,35 +159,92 @@ export default function AdminPortalPage() {
     return penalties.filter((p) => p.status === penaltyFilter);
   }, [penalties, penaltyFilter]);
 
-  const handleStoreStatus = async (store, nextStatus) => {
+  const requestStoreStatusConfirm = (store, nextStatus) => {
+    const statusLabel = STORE_APPROVAL_META[nextStatus]?.label || nextStatus;
+    const isDestructive = nextStatus === 'REJECTED' || nextStatus === 'SUSPENDED';
+    setConfirmAction({
+      type: 'store',
+      key: `store-${store.id}`,
+      store,
+      nextStatus,
+      isDestructive,
+      title: `Xác nhận ${
+        nextStatus === 'APPROVED'
+          ? 'phê duyệt'
+          : nextStatus === 'REJECTED'
+            ? 'từ chối hồ sơ'
+            : 'tạm đình chỉ'
+      } cửa hàng`,
+      description: `Bạn có chắc chắn muốn chuyển cửa hàng "${store.store_name}" sang trạng thái "${statusLabel}" không?`,
+      confirmLabel:
+        nextStatus === 'APPROVED'
+          ? 'Xác nhận phê duyệt'
+          : nextStatus === 'REJECTED'
+            ? 'Xác nhận từ chối'
+            : 'Xác nhận tạm đình chỉ',
+    });
+  };
+
+  const requestCategoryDeleteConfirm = (cat) => {
+    setConfirmAction({
+      type: 'category-delete',
+      key: `cat-${cat.id}`,
+      cat,
+      isDestructive: true,
+      title: 'Xác nhận xóa / tạm ẩn danh mục',
+      description: `Bạn có chắc chắn muốn xóa hoặc tạm ẩn danh mục "${cat.name}" khỏi hệ thống không?`,
+      confirmLabel: 'Xác nhận Xóa / Ẩn',
+    });
+  };
+
+  const handleExecuteConfirmAction = async () => {
+    if (!confirmAction) return;
+    setBusyId(confirmAction.key);
     try {
-      await adminApi.updateStoreApproval(store.id, nextStatus);
-      toast.success(`Đã cập nhật cửa hàng "${store.store_name}" sang trạng thái ${nextStatus}.`);
+      if (confirmAction.type === 'store') {
+        const { store, nextStatus } = confirmAction;
+        await adminApi.updateStoreApproval(store.id, nextStatus);
+        const statusLabel = STORE_APPROVAL_META[nextStatus]?.label || nextStatus;
+        toast.success(
+          `Đã cập nhật cửa hàng "${store.store_name}" sang trạng thái "${statusLabel}".`
+        );
+      } else if (confirmAction.type === 'category-delete') {
+        const { cat } = confirmAction;
+        await adminApi.deleteCategory(cat.id);
+        toast.success(`Đã xóa / tạm ẩn danh mục "${cat.name}".`);
+      }
+      setConfirmAction(null);
       await loadAll();
     } catch (err) {
       toast.error(err);
+    } finally {
+      setBusyId(null);
     }
   };
 
   const handleSaveCategory = async (e) => {
     e.preventDefault();
-    if (!catForm.name.trim()) return;
+    const trimmedName = catForm.name.trim();
+    if (!trimmedName) {
+      toast.warning('Tên danh mục không được để trống.');
+      return;
+    }
     setSavingCat(true);
     try {
       if (catForm.id) {
         await adminApi.updateCategory(catForm.id, {
-          name: catForm.name.trim(),
+          name: trimmedName,
           description: catForm.description.trim() || null,
           is_active: catForm.is_active,
         });
-        toast.success(`Đã cập nhật danh mục "${catForm.name}".`);
+        toast.success(`Đã cập nhật danh mục "${trimmedName}".`);
       } else {
         await adminApi.createCategory({
-          name: catForm.name.trim(),
+          name: trimmedName,
           description: catForm.description.trim() || null,
           is_active: true,
         });
-        toast.success(`Đã thêm danh mục "${catForm.name}".`);
+        toast.success(`Đã thêm danh mục "${trimmedName}".`);
       }
       setCatForm({ id: null, name: '', description: '', is_active: true });
       await loadAll();
@@ -140,30 +255,30 @@ export default function AdminPortalPage() {
     }
   };
 
-  const handleDeleteCategory = async (cat) => {
-    try {
-      await adminApi.deleteCategory(cat.id);
-      toast.success(`Đã xóa / vô hiệu hóa danh mục "${cat.name}".`);
-      await loadAll();
-    } catch (err) {
-      toast.error(err);
-    }
+  const handleOpenWaiveModal = (penalty) => {
+    setWaivedReason(DEFAULT_WAIVED_REASON);
+    setWaivingPenalty(penalty);
   };
 
   const handleConfirmWaive = async (e) => {
     e.preventDefault();
     if (!waivingPenalty) return;
+    const trimmedReason = waivedReason.trim();
+    if (trimmedReason.length < 3) {
+      toast.warning('Vui lòng nhập căn cứ miễn giảm phạt tối thiểu 3 ký tự.');
+      return;
+    }
     setSubmittingWaive(true);
     try {
-      const res = await adminApi.waivePenalty(waivingPenalty.id, waivedReason.trim());
+      const res = await adminApi.waivePenalty(waivingPenalty.id, trimmedReason);
       if (res?.user_unlocked) {
         toast.success(
-          `Đã miễn giảm lỗi #${waivingPenalty.id}! Số lỗi còn lại trong 30 ngày: ${res.remaining_active_violations_30d}/3 — Đã MỞ KHÓA tài khoản khách hàng ngay lập tức!`,
+          `Đã miễn giảm vi phạm #${waivingPenalty.id}! Số vi phạm còn lại trong 30 ngày: ${res.remaining_active_violations_30d}/3 — Đã mở khóa tài khoản khách hàng ngay lập tức!`,
           'Mở khóa tài khoản thành công'
         );
       } else {
         toast.success(
-          `Đã miễn giảm lỗi #${waivingPenalty.id}. Số lỗi ACTIVE còn lại: ${
+          `Đã miễn giảm vi phạm #${waivingPenalty.id}. Số vi phạm đang hiệu lực còn lại: ${
             res?.remaining_active_violations_30d ?? '?'
           }/3.`
         );
@@ -183,6 +298,30 @@ export default function AdminPortalPage() {
   const lockedCustomers = Number(dashboard?.locked_customers_count ?? 0);
   const topStores = Array.isArray(dashboard?.top_stores) ? dashboard.top_stores : [];
 
+  const totalSoldStock = Number(dashboard?.total_sold_stock ?? 0);
+  const totalExpiredStock = Number(dashboard?.total_expired_unsold_stock ?? 0);
+  const zeroWasteRate =
+    dashboard?.zero_waste_rate !== undefined && dashboard?.zero_waste_rate !== null
+      ? Number(dashboard.zero_waste_rate)
+      : totalSoldStock + totalExpiredStock > 0
+        ? Math.round((totalSoldStock / (totalSoldStock + totalExpiredStock)) * 1000) / 10
+        : 0;
+  const zeroWasteRateLabel = `${zeroWasteRate.toFixed(1).replace(/\.0$/, '')}%`;
+
+  if (!dashboard && loading) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+        <div className="h-64 animate-pulse rounded-3xl bg-slate-900/90 p-6" />
+        <div className="flex gap-2">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-10 w-44 animate-pulse rounded-xl bg-slate-200" />
+          ))}
+        </div>
+        <div className="h-96 animate-pulse rounded-3xl border border-slate-200 bg-white" />
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
       {/* Platform KPI Dashboard */}
@@ -194,11 +333,11 @@ export default function AdminPortalPage() {
             </div>
             <div>
               <h1 className="text-xl font-black tracking-tight">
-                Admin Operations & Governance Portal
+                Trung tâm Quản trị &amp; Điều hành EcoRescue · TP. Quy Nhơn
               </h1>
               <p className="text-xs text-emerald-100/80">
-                Giám sát tác động môi trường toàn nền tảng, kiểm duyệt hồ sơ ATVSTP & xử lý khiếu
-                nại BR-06
+                Giám sát hiệu quả chống lãng phí toàn sàn, kiểm duyệt hồ sơ ATVSTP đối tác & xét
+                duyệt khiếu nại người dùng
               </p>
             </div>
           </div>
@@ -214,7 +353,7 @@ export default function AdminPortalPage() {
         </div>
 
         {/* KPI Cards */}
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <div className="rounded-2xl border border-white/10 bg-white/10 p-4">
             <div className="flex items-center justify-between text-xs text-emerald-100">
               <span>Thực phẩm giải cứu</span>
@@ -224,13 +363,24 @@ export default function AdminPortalPage() {
               {formatWeightKg(totalSavedKg)}
             </div>
             <div className="text-[11px] text-emerald-200/80">
-              {(totalSavedKg * 2.5).toFixed(2)} kg CO₂e
+              ≈ {(totalSavedKg * 2.5).toFixed(2)} kg CO₂e
             </div>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-300/30 bg-emerald-500/20 p-4">
+            <div className="flex items-center justify-between text-xs text-emerald-100">
+              <span>Tỷ lệ giải cứu thành công</span>
+              <Recycle className="h-4 w-4 text-emerald-200" />
+            </div>
+            <div className="mt-2 text-2xl font-black tabular-nums text-emerald-200">
+              {zeroWasteRateLabel}
+            </div>
+            <div className="text-[11px] text-emerald-100/80">Chống lãng phí toàn sàn</div>
           </div>
 
           <div className="rounded-2xl border border-white/10 bg-white/10 p-4">
             <div className="flex items-center justify-between text-xs text-emerald-100">
-              <span>COD thu hồi</span>
+              <span>Doanh thu tiền mặt thu hồi</span>
               <Banknote className="h-4 w-4 text-amber-300" />
             </div>
             <div className="mt-2 text-2xl font-black tabular-nums">
@@ -245,36 +395,36 @@ export default function AdminPortalPage() {
               <Store className="h-4 w-4 text-sky-300" />
             </div>
             <div className="mt-2 text-2xl font-black tabular-nums">{stores.length}</div>
-            <div className="text-[11px] text-amber-300 font-bold">
-              {pendingStoresCount} chờ duyệt
+            <div className="text-[11px] font-bold text-amber-300">
+              {pendingStoresCount} hồ sơ chờ duyệt
             </div>
           </div>
 
           <div className="rounded-2xl border border-white/10 bg-white/10 p-4">
             <div className="flex items-center justify-between text-xs text-emerald-100">
-              <span>Người dùng</span>
+              <span>Thành viên hệ thống</span>
               <Users className="h-4 w-4 text-indigo-300" />
             </div>
             <div className="mt-2 text-2xl font-black tabular-nums">{totalUsers}</div>
-            <div className="text-[11px] text-emerald-200/80">Customer / Merchant / Admin</div>
+            <div className="text-[11px] text-emerald-200/80">Khách hàng · Đối tác · Quản trị</div>
           </div>
 
           <div className="rounded-2xl border border-white/10 bg-white/10 p-4">
             <div className="flex items-center justify-between text-xs text-emerald-100">
-              <span>Lỗi phạt ACTIVE</span>
+              <span>Vi phạm đang hiệu lực</span>
               <Lock className="h-4 w-4 text-rose-300" />
             </div>
             <div className="mt-2 text-2xl font-black tabular-nums text-rose-300">
               {dashboard?.active_penalties_count ?? activePenaltiesCount}
             </div>
-            <div className="text-[11px] text-rose-200">{lockedCustomers} khách đang bị khóa</div>
+            <div className="text-[11px] text-rose-200">{lockedCustomers} tài khoản tạm khóa</div>
           </div>
         </div>
 
         {/* Top Rescuing Stores Strip */}
         {topStores.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-xs">
-            <span className="font-bold text-amber-300">Top cửa hàng giải cứu:</span>
+            <span className="font-bold text-amber-300">Top cửa hàng giải cứu tại Quy Nhơn:</span>
             {topStores.slice(0, 4).map((ts, idx) => (
               <span
                 key={ts.id || ts.store_id || idx}
@@ -325,11 +475,11 @@ export default function AdminPortalPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
-                Kiểm duyệt Hồ sơ Cửa hàng Đối tác
+                Kiểm duyệt Hồ sơ Cửa hàng Đối tác tại Quy Nhơn
               </h2>
               <p className="text-xs text-slate-500">
-                Chỉ cửa hàng có trạng thái <code>APPROVED</code> mới được hiển thị trên bản đồ tìm
-                kiếm khách hàng.
+                Chỉ các cửa hàng đã được phê duyệt hoạt động mới hiển thị trên bản đồ tìm kiếm của
+                khách hàng.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -351,12 +501,12 @@ export default function AdminPortalPage() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[840px] border-collapse text-left text-xs">
+            <table className="w-full min-w-[880px] border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
-                  <th className="px-3 py-3">Cửa hàng & Địa chỉ</th>
+                  <th className="px-3 py-3">Cửa hàng & Vị trí Quy Nhơn</th>
                   <th className="px-3 py-3">Chủ sở hữu</th>
-                  <th className="px-3 py-3">Giấy phép & Giờ bán</th>
+                  <th className="px-3 py-3">Hồ sơ ATVSTP & Giờ nhận đơn</th>
                   <th className="px-3 py-3">Trạng thái</th>
                   <th className="px-3 py-3 text-right">Hành động duyệt</th>
                 </tr>
@@ -365,13 +515,47 @@ export default function AdminPortalPage() {
                 {filteredStores.map((s) => {
                   const meta =
                     STORE_APPROVAL_META[s.approval_status] || STORE_APPROVAL_META.PENDING_APPROVAL;
+                  const hasCoords =
+                    s.latitude !== undefined &&
+                    s.latitude !== null &&
+                    s.longitude !== undefined &&
+                    s.longitude !== null &&
+                    Number.isFinite(Number(s.latitude)) &&
+                    Number.isFinite(Number(s.longitude));
+                  const mapsUrl = hasCoords
+                    ? `https://www.google.com/maps/search/?api=1&query=${s.latitude},${s.longitude}`
+                    : s.address
+                      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.address)}`
+                      : null;
+
                   return (
                     <tr key={s.id} className="hover:bg-slate-50/70">
                       <td className="px-3 py-3.5 align-top">
                         <div className="font-extrabold text-slate-900">
                           #{s.id} · {s.store_name}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-slate-500">{s.address}</div>
+                        <div className="mt-1 flex items-start gap-1 text-[11px] text-slate-600">
+                          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-eco-600" />
+                          <span>{s.address || 'TP. Quy Nhơn, Bình Định'}</span>
+                        </div>
+                        {mapsUrl && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            <a
+                              href={mapsUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-full border border-eco-200 bg-eco-50 px-2.5 py-0.5 text-[10px] font-bold text-eco-800 hover:bg-eco-100"
+                            >
+                              <ExternalLink className="h-2.5 w-2.5" />
+                              <span>Xem trên Google Maps</span>
+                            </a>
+                            {hasCoords && (
+                              <span className="font-mono text-[10px] text-slate-400">
+                                {Number(s.latitude).toFixed(4)}, {Number(s.longitude).toFixed(4)}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-3.5 align-top">
                         <div className="font-bold text-slate-800">
@@ -381,21 +565,23 @@ export default function AdminPortalPage() {
                         <div className="text-[11px] text-slate-500">{s.owner_phone || ''}</div>
                       </td>
                       <td className="px-3 py-3.5 align-top">
-                        {s.license_url ? (
+                        {isSafeHttpUrl(s.license_url) ? (
                           <a
-                            href={s.license_url}
+                            href={s.license_url.trim()}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center gap-1 font-bold text-eco-700 hover:underline"
                           >
                             <ExternalLink className="h-3 w-3" />
-                            <span>Hồ sơ ATVSTP</span>
+                            <span>Xem chứng nhận ATVSTP</span>
                           </a>
+                        ) : s.license_url ? (
+                          <span className="text-slate-500">Liên kết hồ sơ không hợp lệ</span>
                         ) : (
-                          <span className="text-slate-400">Chưa có</span>
+                          <span className="text-slate-400">Chưa bổ sung hồ sơ</span>
                         )}
                         <div className="mt-0.5 text-[11px] text-slate-500">
-                          Cut-off: {s.cut_off_minutes} phút
+                          Ngừng nhận đơn trước đóng cửa: {s.cut_off_minutes} phút
                         </div>
                       </td>
                       <td className="px-3 py-3.5 align-top">
@@ -410,8 +596,9 @@ export default function AdminPortalPage() {
                           {s.approval_status !== 'APPROVED' && (
                             <button
                               type="button"
-                              onClick={() => handleStoreStatus(s, 'APPROVED')}
-                              className="inline-flex items-center gap-1 rounded-xl bg-eco-700 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-eco-800"
+                              disabled={busyId === `store-${s.id}`}
+                              onClick={() => requestStoreStatusConfirm(s, 'APPROVED')}
+                              className="inline-flex items-center gap-1 rounded-xl bg-eco-700 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-eco-800 disabled:opacity-50"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" />
                               <span>Phê duyệt</span>
@@ -420,8 +607,9 @@ export default function AdminPortalPage() {
                           {s.approval_status === 'PENDING_APPROVAL' && (
                             <button
                               type="button"
-                              onClick={() => handleStoreStatus(s, 'REJECTED')}
-                              className="inline-flex items-center gap-1 rounded-xl border border-crimson-200 bg-crimson-50 px-3 py-1.5 text-[11px] font-bold text-crimson-700 hover:bg-crimson-100"
+                              disabled={busyId === `store-${s.id}`}
+                              onClick={() => requestStoreStatusConfirm(s, 'REJECTED')}
+                              className="inline-flex items-center gap-1 rounded-xl border border-crimson-200 bg-crimson-50 px-3 py-1.5 text-[11px] font-bold text-crimson-700 hover:bg-crimson-100 disabled:opacity-50"
                             >
                               <XCircle className="h-3.5 w-3.5" />
                               <span>Từ chối</span>
@@ -430,8 +618,9 @@ export default function AdminPortalPage() {
                           {s.approval_status === 'APPROVED' && (
                             <button
                               type="button"
-                              onClick={() => handleStoreStatus(s, 'SUSPENDED')}
-                              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                              disabled={busyId === `store-${s.id}`}
+                              onClick={() => requestStoreStatusConfirm(s, 'SUSPENDED')}
+                              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
                             >
                               <span>Tạm đình chỉ</span>
                             </button>
@@ -441,6 +630,13 @@ export default function AdminPortalPage() {
                     </tr>
                   );
                 })}
+                {filteredStores.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-slate-500">
+                      Không có cửa hàng nào trong bộ lọc này.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -473,10 +669,17 @@ export default function AdminPortalPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">Tên danh mục</label>
+                <label
+                  htmlFor="admin-cat-name"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
+                  Tên danh mục
+                </label>
                 <input
+                  id="admin-cat-name"
                   type="text"
                   required
+                  maxLength={50}
                   value={catForm.name}
                   onChange={(e) => setCatForm({ ...catForm, name: e.target.value })}
                   placeholder="VD: Thực phẩm chay & Hữu cơ"
@@ -485,9 +688,16 @@ export default function AdminPortalPage() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">Mô tả</label>
+                <label
+                  htmlFor="admin-cat-desc"
+                  className="mb-1 block text-xs font-bold text-slate-700"
+                >
+                  Mô tả
+                </label>
                 <textarea
+                  id="admin-cat-desc"
                   rows={3}
+                  maxLength={255}
                   value={catForm.description}
                   onChange={(e) => setCatForm({ ...catForm, description: e.target.value })}
                   placeholder="Mô tả nhóm thực phẩm..."
@@ -503,7 +713,7 @@ export default function AdminPortalPage() {
                     onChange={(e) => setCatForm({ ...catForm, is_active: e.target.checked })}
                     className="h-4 w-4 rounded border-slate-300 text-eco-700"
                   />
-                  <span>Đang kích hoạt (is_active)</span>
+                  <span>Đang hiển thị trên hệ thống</span>
                 </label>
               )}
 
@@ -512,7 +722,7 @@ export default function AdminPortalPage() {
                 disabled={savingCat}
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-eco-700 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-eco-800 disabled:opacity-50"
               >
-                <Plus className="h-4 w-4" />
+                {catForm.id ? <CheckCircle2 className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
                 <span>
                   {savingCat ? 'Đang lưu...' : catForm.id ? 'Cập nhật danh mục' : 'Tạo danh mục'}
                 </span>
@@ -541,7 +751,7 @@ export default function AdminPortalPage() {
                               : 'bg-slate-200 text-slate-600'
                           }`}
                         >
-                          {cat.is_active ? 'ACTIVE' : 'DISABLED'}
+                          {cat.is_active ? 'Đang hoạt động' : 'Đã tạm ẩn'}
                         </span>
                       </div>
                       {cat.description && (
@@ -567,8 +777,9 @@ export default function AdminPortalPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeleteCategory(cat)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-crimson-200 bg-crimson-50 px-2.5 py-1.5 text-xs font-bold text-crimson-700 hover:bg-crimson-100"
+                        disabled={busyId === `cat-${cat.id}`}
+                        onClick={() => requestCategoryDeleteConfirm(cat)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-crimson-200 bg-crimson-50 px-2.5 py-1.5 text-xs font-bold text-crimson-700 hover:bg-crimson-100 disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span>Xóa / Ẩn</span>
@@ -588,16 +799,17 @@ export default function AdminPortalPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
-                Nhật ký Chế tài No-Show / Hủy muộn & Miễn giảm phạt (BR-06)
+                Nhật ký Vi phạm & Xét duyệt Miễn giảm phạt
               </h2>
               <p className="text-xs text-slate-500">
-                Khi Admin bấm <strong>Miễn giảm phạt (Waive)</strong> và số lỗi ACTIVE trong 30 ngày
-                của khách giảm xuống &lt; 3, hệ thống tự động gỡ khóa tài khoản ngay lập tức.
+                Khi quản trị viên duyệt <strong>Miễn giảm phạt</strong> và tổng số vi phạm đang hiệu
+                lực trong 30 ngày của khách hàng giảm xuống dưới 3 lần, tài khoản sẽ tự động được mở
+                khóa ngay lập tức.
               </p>
             </div>
 
-            <div className="flex gap-1.5">
-              {['ALL', 'ACTIVE', 'WAIVED'].map((st) => (
+            <div className="flex flex-wrap gap-1.5">
+              {['ALL', 'ACTIVE', 'SERVED', 'WAIVED'].map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -608,7 +820,7 @@ export default function AdminPortalPage() {
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
-                  {st === 'ALL' ? 'Tất cả' : st}
+                  {PENALTY_FILTER_LABELS[st] || st}
                 </button>
               ))}
             </div>
@@ -619,23 +831,34 @@ export default function AdminPortalPage() {
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
                   <th className="px-3 py-3">Khách hàng</th>
-                  <th className="px-3 py-3">Đơn hàng & Loại lỗi</th>
+                  <th className="px-3 py-3">Đơn hàng & Lý do vi phạm</th>
                   <th className="px-3 py-3">Thời điểm ghi nhận</th>
-                  <th className="px-3 py-3">Trạng thái phạt</th>
+                  <th className="px-3 py-3">Trạng thái xử lý</th>
                   <th className="px-3 py-3 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredPenalties.map((p) => {
                   const isActive = p.status === 'ACTIVE';
+                  const isServed = p.status === 'SERVED';
+                  const statusMeta = PENALTY_STATUS_META[p.status] || {
+                    label: p.status,
+                    badgeClass: 'border-slate-200 bg-slate-100 text-slate-700',
+                  };
                   const customerLocked =
-                    p.penalty_until && new Date(p.penalty_until).getTime() > Date.now();
+                    typeof p.is_customer_locked === 'boolean'
+                      ? p.is_customer_locked
+                      : Boolean(p.penalty_until && parseDateMs(p.penalty_until) > getServerNowMs());
+                  const violationMeta = VIOLATION_TYPE_META[p.violation_type] || {
+                    label: p.violation_type,
+                    badgeClass: 'bg-amber-50 text-amber-800',
+                  };
 
                   return (
                     <tr key={p.id} className="hover:bg-slate-50/70">
                       <td className="px-3 py-3.5 align-top">
                         <div className="font-extrabold text-slate-900">
-                          {p.customer_name || p.full_name || `User #${p.customer_id}`}
+                          {p.customer_name || p.full_name || `Khách hàng #${p.customer_id}`}
                         </div>
                         <div className="text-[11px] text-slate-500">
                           {p.customer_email || p.email}
@@ -643,22 +866,18 @@ export default function AdminPortalPage() {
                         {customerLocked && (
                           <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-crimson-100 px-2 py-0.5 text-[10px] font-bold text-crimson-700">
                             <Lock className="h-2.5 w-2.5" />
-                            Đang khóa đến {formatDateTimeVN(p.penalty_until)}
+                            Tạm khóa đến {formatDateTimeVN(p.penalty_until)}
                           </span>
                         )}
                       </td>
                       <td className="px-3 py-3.5 align-top">
                         <div className="font-mono font-bold text-slate-800">
-                          {p.order_code || `Order #${p.order_id}`}
+                          {p.order_code || `Đơn #${p.order_id}`}
                         </div>
                         <span
-                          className={`mt-1 inline-block rounded-md px-2 py-0.5 text-[10px] font-extrabold ${
-                            p.violation_type === 'NO_SHOW'
-                              ? 'bg-crimson-50 text-crimson-700'
-                              : 'bg-amber-50 text-amber-800'
-                          }`}
+                          className={`mt-1 inline-block rounded-md px-2 py-0.5 text-[10px] font-extrabold ${violationMeta.badgeClass}`}
                         >
-                          {p.violation_type}
+                          {violationMeta.label}
                         </span>
                       </td>
                       <td className="px-3 py-3.5 align-top text-slate-600">
@@ -666,17 +885,13 @@ export default function AdminPortalPage() {
                       </td>
                       <td className="px-3 py-3.5 align-top">
                         <span
-                          className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${
-                            isActive
-                              ? 'border-crimson-200 bg-crimson-50 text-crimson-700'
-                              : 'border-eco-200 bg-eco-50 text-eco-800'
-                          }`}
+                          className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${statusMeta.badgeClass}`}
                         >
-                          {p.status}
+                          {statusMeta.label}
                         </span>
                         {p.waived_reason && (
                           <p className="mt-1 max-w-xs text-[11px] italic text-slate-500">
-                            Miễn phạt: {p.waived_reason}
+                            Lý do miễn giảm: {p.waived_reason}
                           </p>
                         )}
                       </td>
@@ -684,38 +899,110 @@ export default function AdminPortalPage() {
                         {isActive ? (
                           <button
                             type="button"
-                            onClick={() => setWaivingPenalty(p)}
+                            onClick={() => handleOpenWaiveModal(p)}
                             className="inline-flex items-center gap-1.5 rounded-xl bg-eco-700 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm hover:bg-eco-800"
                           >
                             <Unlock className="h-3.5 w-3.5" />
-                            <span>Miễn giảm phạt (Waive)</span>
+                            <span>Miễn giảm phạt</span>
                           </button>
+                        ) : isServed ? (
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            Đã chấp hành xong
+                          </span>
                         ) : (
                           <span className="text-[11px] font-semibold text-eco-700">
-                            Đã xử lý {p.waived_at ? `· ${formatDateTimeVN(p.waived_at)}` : ''}
+                            Đã miễn giảm {p.waived_at ? `· ${formatDateTimeVN(p.waived_at)}` : ''}
                           </span>
                         )}
                       </td>
                     </tr>
                   );
                 })}
+                {filteredPenalties.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-slate-500">
+                      Không có bản ghi vi phạm nào trong bộ lọc này.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
+      {/* Store Approval / Category Delete Confirmation Modal */}
+      {confirmAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-confirm-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div
+              className={`flex items-center justify-between px-6 py-4 text-white ${
+                confirmAction.isDestructive ? 'bg-crimson-600' : 'bg-eco-700'
+              }`}
+            >
+              <h4 id="admin-confirm-modal-title" className="text-base font-extrabold">
+                {confirmAction.title}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                aria-label="Đóng"
+                className="rounded-xl bg-white/15 p-1.5 text-white hover:bg-white/25"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-xs leading-relaxed text-slate-700">{confirmAction.description}</p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmAction(null)}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={busyId === confirmAction.key}
+                  onClick={handleExecuteConfirmAction}
+                  className={`rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-sm disabled:opacity-50 ${
+                    confirmAction.isDestructive
+                      ? 'bg-crimson-600 hover:bg-crimson-700'
+                      : 'bg-eco-700 hover:bg-eco-800'
+                  }`}
+                >
+                  {busyId === confirmAction.key ? 'Đang xử lý...' : confirmAction.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Waive Penalty Modal */}
       {waivingPenalty && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="waive-penalty-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+        >
           <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
             <div className="flex items-center justify-between bg-eco-700 px-6 py-4 text-white">
               <div className="flex items-center gap-2">
                 <Unlock className="h-5 w-5" />
                 <div>
-                  <h4 className="text-base font-extrabold">Miễn giảm phạt (Waive Penalty)</h4>
+                  <h4 id="waive-penalty-modal-title" className="text-base font-extrabold">
+                    Xác nhận Miễn giảm phạt
+                  </h4>
                   <p className="text-xs text-emerald-100">
-                    Lỗi #{waivingPenalty.id} ·{' '}
+                    Vi phạm #{waivingPenalty.id} ·{' '}
                     {waivingPenalty.customer_name || waivingPenalty.full_name}
                   </p>
                 </div>
@@ -723,6 +1010,7 @@ export default function AdminPortalPage() {
               <button
                 type="button"
                 onClick={() => setWaivingPenalty(null)}
+                aria-label="Đóng"
                 className="rounded-xl bg-white/15 p-1.5 text-white hover:bg-white/25"
               >
                 <X className="h-5 w-5" />
@@ -731,18 +1019,29 @@ export default function AdminPortalPage() {
 
             <form onSubmit={handleConfirmWaive} className="p-6 space-y-4">
               <p className="rounded-2xl border border-eco-200 bg-eco-50 p-3.5 text-xs text-eco-900 leading-relaxed">
-                Sau khi chuyển bản ghi sang <code>WAIVED</code>, hệ thống tự động đếm lại số lỗi{' '}
-                <code>ACTIVE</code> trong 30 ngày gần nhất. Nếu còn <strong>&lt; 3 lỗi</strong>, tài
-                khoản khách hàng sẽ được mở khóa (<code>penalty_until = NULL</code>) ngay lập tức.
+                Sau khi duyệt miễn giảm, hệ thống sẽ tự động tính lại số vi phạm đang hiệu lực trong
+                30 ngày gần nhất. Nếu còn <strong>dưới 3 vi phạm</strong>, tài khoản khách hàng sẽ
+                được mở khóa ngay lập tức.
               </p>
 
               <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                  Căn cứ miễn giảm phạt (waived_reason)
-                </label>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label
+                    htmlFor="admin-waived-reason"
+                    className="block text-xs font-bold text-slate-700"
+                  >
+                    Căn cứ miễn giảm phạt
+                  </label>
+                  <span className="text-[11px] text-slate-400 tabular-nums">
+                    {waivedReason.length}/255
+                  </span>
+                </div>
                 <textarea
+                  id="admin-waived-reason"
                   rows={3}
                   required
+                  minLength={3}
+                  maxLength={255}
                   value={waivedReason}
                   onChange={(e) => setWaivedReason(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-slate-50 p-3 text-xs focus:border-eco-600 focus:bg-white focus:outline-none"
@@ -762,7 +1061,7 @@ export default function AdminPortalPage() {
                   disabled={submittingWaive}
                   className="rounded-xl bg-eco-700 px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-eco-800 disabled:opacity-50"
                 >
-                  {submittingWaive ? 'Đang xử lý...' : 'Xác nhận Miễn phạt'}
+                  {submittingWaive ? 'Đang xử lý...' : 'Xác nhận Miễn giảm'}
                 </button>
               </div>
             </form>

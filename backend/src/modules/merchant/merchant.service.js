@@ -11,11 +11,21 @@ const {
 const {
   formatMySQLDateTime,
   formatMySQLDate,
+  formatMySQLTime,
   toIsoUtc,
   getServerClockInfo,
 } = require('../../utils/timeUtils');
+const { computeRescuePricing, computeZeroWasteRate } = require('../../utils/rescuePricing');
+const { parseBoolean } = require('../../utils/parseBoolean');
 
 const MIN_EXPIRY_MINUTES = 90;
+const MIN_URGENT_EXPIRY_MINUTES = 20;
+const MAX_ORIGINAL_PRICE = 50000000;
+const MAX_UNIT_WEIGHT_KG = 500;
+const MAX_STOCK_AMOUNT = 100000;
+const MAX_SLOT_ORDERS = 500;
+const MAX_SLOT_DURATION_MS = 12 * 60 * 60 * 1000;
+const MAX_PAST_SLOT_START_TOLERANCE_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_RECALL_REASON = 'Thu hồi khẩn cấp vì lý do An toàn vệ sinh thực phẩm';
 
 function formatStore(row) {
@@ -35,11 +45,10 @@ function formatStore(row) {
   };
 }
 
-function formatProduct(row) {
+function formatProduct(row, nowMs = Date.now()) {
   const originalPrice = Number(row.original_price);
   const discountPrice = Number(row.discount_price);
-  const discountPercent =
-    originalPrice > 0 ? Math.round(((originalPrice - discountPrice) / originalPrice) * 100) : 0;
+  const pricing = computeRescuePricing(row, nowMs);
 
   const availableStock = Number(row.available_stock);
   const reservedStock = Number(row.reserved_stock);
@@ -55,7 +64,7 @@ function formatProduct(row) {
     name: row.name,
     original_price: originalPrice,
     discount_price: discountPrice,
-    discount_percent: discountPercent,
+    ...pricing,
     unit_weight_kg: Number(row.unit_weight_kg),
     allergen_info: row.allergen_info || null,
     storage_condition: row.storage_condition,
@@ -123,11 +132,11 @@ function parseSlotDateTime(value, slotDateStr, fieldName) {
     ]);
   }
   const trimmed = value.trim();
-  // Support HH:mm or HH:mm:ss combined with slot_date (or today)
+  // Support HH:mm or HH:mm:ss combined with slot_date (or today in GMT+7)
   if (/^\d{2}:\d{2}(:\d{2})?$/.test(trimmed)) {
     const baseDate = slotDateStr || formatMySQLDate(new Date());
     const timePart = trimmed.length === 5 ? `${trimmed}:00` : trimmed;
-    const combined = new Date(`${baseDate}T${timePart}`);
+    const combined = new Date(`${baseDate}T${timePart}+07:00`);
     if (Number.isNaN(combined.getTime())) {
       throw badRequest(`Trường ${fieldName} không hợp lệ.`, ERROR_CODES.VALIDATION_ERROR, [
         { field: fieldName, reason: 'Giờ không hợp lệ', rejected_value: value },
@@ -142,7 +151,7 @@ async function resolveMerchantStore(ownerUserId) {
   const store = await merchantRepository.findStoreByOwnerUserId(ownerUserId);
   if (!store) {
     throw notFound(
-      'Tài khoản Merchant hiện chưa liên kết với hồ sơ cửa hàng nào.',
+      'Tài khoản đối tác hiện chưa liên kết với hồ sơ cửa hàng nào.',
       'STORE_NOT_FOUND'
     );
   }
@@ -162,6 +171,7 @@ async function getDashboard(ownerUserId) {
   const totalReservedStock = Number(productKpis.total_reserved_stock || 0);
   const totalSoldStock = Number(productKpis.total_sold_stock || 0);
   const totalExpiredUnsoldStock = Number(productKpis.total_expired_unsold_stock || 0);
+  const zeroWasteRate = computeZeroWasteRate(totalSoldStock, totalExpiredUnsoldStock);
 
   return {
     store: formatStore(store),
@@ -171,6 +181,7 @@ async function getDashboard(ownerUserId) {
     expired_orders: Number(orderKpis.expired_orders || 0),
     total_cod_revenue: Number(Number(orderKpis.total_cod_revenue || 0).toFixed(2)),
     total_saved_kg: Number(Number(orderKpis.total_saved_kg || 0).toFixed(2)),
+    zero_waste_rate: zeroWasteRate,
     active_products: Number(productKpis.active_products || 0),
     total_products: Number(productKpis.total_products || 0),
     total_initial_stock: totalInitialStock,
@@ -206,7 +217,8 @@ async function listProducts(ownerUserId, queryParams = {}) {
   }
 
   const rows = await merchantRepository.findProductsByStoreId(store.id, statusFilter);
-  const items = rows.map(formatProduct);
+  const nowMs = Date.now();
+  const items = rows.map((row) => formatProduct(row, nowMs));
   const { server_time } = getServerClockInfo();
 
   return {
@@ -221,12 +233,12 @@ async function createProduct(ownerUserId, payload = {}) {
 
   if (store.approval_status !== 'APPROVED') {
     throw forbidden(
-      'Cửa hàng của bạn chưa được phê duyệt (APPROVED), không thể đăng bán sản phẩm.',
+      'Cửa hàng của bạn đang chờ xét duyệt hoặc chưa được kích hoạt nên chưa thể đăng bán sản phẩm.',
       'STORE_NOT_APPROVED',
       [
         {
           field: 'approval_status',
-          reason: 'Cửa hàng chưa ở trạng thái APPROVED',
+          reason: 'Cửa hàng chưa được phê duyệt',
           rejected_value: store.approval_status,
         },
       ]
@@ -238,6 +250,12 @@ async function createProduct(ownerUserId, payload = {}) {
   const name = typeof payload.name === 'string' ? payload.name.trim() : '';
   const originalPrice = Number(payload.original_price);
   const discountPrice = Number(payload.discount_price);
+  const autoMarkdownEnabled = parseBoolean(
+    payload.auto_markdown_enabled,
+    true,
+    'auto_markdown_enabled'
+  );
+  const allowFreeRescue = parseBoolean(payload.allow_free_rescue, false, 'allow_free_rescue');
   const unitWeightKg = Number(payload.unit_weight_kg);
   const storageCondition =
     typeof payload.storage_condition === 'string' ? payload.storage_condition.trim() : '';
@@ -268,31 +286,36 @@ async function createProduct(ownerUserId, payload = {}) {
       rejected_value: payload.storage_condition,
     });
   }
-  if (!Number.isFinite(originalPrice) || originalPrice <= 0) {
+  if (!Number.isFinite(originalPrice) || originalPrice <= 0 || originalPrice > MAX_ORIGINAL_PRICE) {
     invalidParams.push({
       field: 'original_price',
-      reason: 'Giá gốc phải lớn hơn 0',
+      reason: `Giá gốc phải lớn hơn 0 và không vượt quá ${MAX_ORIGINAL_PRICE}`,
       rejected_value: payload.original_price,
     });
   }
-  if (!Number.isFinite(discountPrice) || discountPrice <= 0) {
+  if (
+    payload.discount_price === undefined ||
+    payload.discount_price === null ||
+    payload.discount_price === '' ||
+    !Number.isFinite(discountPrice)
+  ) {
     invalidParams.push({
       field: 'discount_price',
-      reason: 'Giá giảm phải lớn hơn 0',
+      reason: 'Giá giải cứu phải là số hợp lệ (>= 0)',
       rejected_value: payload.discount_price,
     });
   }
-  if (!Number.isFinite(unitWeightKg) || unitWeightKg <= 0) {
+  if (!Number.isFinite(unitWeightKg) || unitWeightKg <= 0 || unitWeightKg > MAX_UNIT_WEIGHT_KG) {
     invalidParams.push({
       field: 'unit_weight_kg',
-      reason: 'Khối lượng đơn vị (kg) phải lớn hơn 0',
+      reason: `Khối lượng đơn vị (kg) phải lớn hơn 0 và tối đa ${MAX_UNIT_WEIGHT_KG} kg`,
       rejected_value: payload.unit_weight_kg,
     });
   }
-  if (!Number.isInteger(initialStock) || initialStock < 1) {
+  if (!Number.isInteger(initialStock) || initialStock < 1 || initialStock > MAX_STOCK_AMOUNT) {
     invalidParams.push({
       field: 'initial_stock',
-      reason: 'Số lượng ban đầu phải là số nguyên >= 1',
+      reason: `Số lượng ban đầu phải là số nguyên từ 1 đến ${MAX_STOCK_AMOUNT}`,
       rejected_value: payload.initial_stock,
     });
   }
@@ -308,14 +331,14 @@ async function createProduct(ownerUserId, payload = {}) {
     );
   }
 
-  if (discountPrice >= originalPrice) {
+  if (discountPrice < 0 || discountPrice >= originalPrice) {
     throw unprocessable(
-      'Giá thanh lý (discount_price) bắt buộc phải nhỏ hơn giá gốc (original_price).',
+      'Giá giải cứu phải từ 0đ trở lên và thấp hơn giá gốc niêm yết.',
       'INVALID_DISCOUNT_PRICE',
       [
         {
           field: 'discount_price',
-          reason: 'Phải nhỏ hơn original_price',
+          reason: 'Phải >= 0 và nhỏ hơn original_price',
           rejected_value: discountPrice,
         },
       ]
@@ -326,7 +349,7 @@ async function createProduct(ownerUserId, payload = {}) {
   const minExpiryMs = Date.now() + MIN_EXPIRY_MINUTES * 60 * 1000;
   if (expiryDate.getTime() < minExpiryMs) {
     throw unprocessable(
-      'Hạn sử dụng thực phẩm phải còn tối thiểu 90 phút kể từ thời điểm đăng bán (BR-04).',
+      'Hạn sử dụng thực phẩm phải còn tối thiểu 90 phút kể từ lúc đăng bán để đảm bảo an toàn thực phẩm.',
       'PRODUCT_NEAR_EXPIRY',
       [
         {
@@ -352,6 +375,8 @@ async function createProduct(ownerUserId, payload = {}) {
     name,
     original_price: originalPrice,
     discount_price: discountPrice,
+    auto_markdown_enabled: autoMarkdownEnabled,
+    allow_free_rescue: allowFreeRescue,
     unit_weight_kg: unitWeightKg,
     allergen_info: allergenInfo,
     storage_condition: storageCondition,
@@ -372,6 +397,20 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
   const productId = parsePositiveId(rawProductId, 'id');
   const store = await resolveMerchantStore(ownerUserId);
 
+  if (store.approval_status !== 'APPROVED') {
+    throw forbidden(
+      'Cửa hàng của bạn đang chờ xét duyệt hoặc chưa được kích hoạt nên không thể chỉnh sửa sản phẩm.',
+      ERROR_CODES.STORE_NOT_APPROVED,
+      [
+        {
+          field: 'approval_status',
+          reason: 'Cửa hàng chưa được phê duyệt',
+          rejected_value: store.approval_status,
+        },
+      ]
+    );
+  }
+
   const updatedRow = await withTransaction(async (conn) => {
     const existing = await merchantRepository.lockProductById(conn, productId);
     if (!existing) {
@@ -385,10 +424,18 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
     }
     if (existing.status === 'RECALLED') {
       throw conflict(
-        'Sản phẩm đã bị thu hồi khẩn cấp ATVSTP (RECALLED), không thể chỉnh sửa.',
+        'Lô thực phẩm này đã được thu hồi an toàn thực phẩm nên không thể chỉnh sửa.',
         'PRODUCT_ALREADY_RECALLED'
       );
     }
+    if (existing.status === 'EXPIRED') {
+      throw conflict(
+        'Lô thực phẩm đã hết hạn không thể chỉnh sửa hoặc mở bán lại.',
+        ERROR_CODES.PRODUCT_EXPIRED
+      );
+    }
+
+    const dbNow = await merchantRepository.getDbNow(conn);
 
     const nextCategoryId =
       payload.category_id !== undefined
@@ -403,6 +450,22 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
       payload.discount_price !== undefined
         ? Number(payload.discount_price)
         : Number(existing.discount_price);
+    const nextAutoMarkdownEnabled =
+      payload.auto_markdown_enabled !== undefined
+        ? parseBoolean(
+            payload.auto_markdown_enabled,
+            Boolean(existing.auto_markdown_enabled),
+            'auto_markdown_enabled'
+          )
+        : Boolean(existing.auto_markdown_enabled);
+    const nextAllowFreeRescue =
+      payload.allow_free_rescue !== undefined
+        ? parseBoolean(
+            payload.allow_free_rescue,
+            Boolean(existing.allow_free_rescue),
+            'allow_free_rescue'
+          )
+        : Boolean(existing.allow_free_rescue);
     const nextUnitWeightKg =
       payload.unit_weight_kg !== undefined
         ? Number(payload.unit_weight_kg)
@@ -429,7 +492,7 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
       const candidateStatus = String(payload.status).trim().toUpperCase();
       if (!['ACTIVE', 'HIDDEN'].includes(candidateStatus)) {
         throw unprocessable(
-          'Chỉ cho phép chuyển trạng thái giữa ACTIVE và HIDDEN. Để thu hồi khẩn cấp hãy dùng API /recall.',
+          'Chỉ cho phép chuyển trạng thái giữa đang mở bán và tạm ẩn. Để thu hồi khẩn cấp, vui lòng sử dụng tính năng thu hồi an toàn.',
           ERROR_CODES.VALIDATION_ERROR,
           [{ field: 'status', reason: 'Giá trị không hợp lệ', rejected_value: payload.status }]
         );
@@ -440,14 +503,14 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
     let addStock = 0;
     if (payload.add_stock !== undefined && payload.add_stock !== null && payload.add_stock !== '') {
       addStock = Number(payload.add_stock);
-      if (!Number.isInteger(addStock) || addStock < 0) {
+      if (!Number.isInteger(addStock) || addStock < 0 || addStock > MAX_STOCK_AMOUNT) {
         throw badRequest(
-          'Số lượng nhập bổ sung (add_stock) phải là số nguyên >= 0.',
+          `Số lượng nhập bổ sung (add_stock) phải là số nguyên từ 0 đến ${MAX_STOCK_AMOUNT}.`,
           ERROR_CODES.VALIDATION_ERROR,
           [
             {
               field: 'add_stock',
-              reason: 'Phải là số nguyên >= 0',
+              reason: `Phải là số nguyên từ 0 đến ${MAX_STOCK_AMOUNT}`,
               rejected_value: payload.add_stock,
             },
           ]
@@ -477,24 +540,32 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
         rejected_value: payload.storage_condition,
       });
     }
-    if (!Number.isFinite(nextOriginalPrice) || nextOriginalPrice <= 0) {
+    if (
+      !Number.isFinite(nextOriginalPrice) ||
+      nextOriginalPrice <= 0 ||
+      nextOriginalPrice > MAX_ORIGINAL_PRICE
+    ) {
       invalidParams.push({
         field: 'original_price',
-        reason: 'Giá gốc phải lớn hơn 0',
+        reason: `Giá gốc phải lớn hơn 0 và không vượt quá ${MAX_ORIGINAL_PRICE}`,
         rejected_value: payload.original_price,
       });
     }
-    if (!Number.isFinite(nextDiscountPrice) || nextDiscountPrice <= 0) {
+    if (!Number.isFinite(nextDiscountPrice)) {
       invalidParams.push({
         field: 'discount_price',
-        reason: 'Giá giảm phải lớn hơn 0',
+        reason: 'Giá giải cứu phải là số hợp lệ (>= 0)',
         rejected_value: payload.discount_price,
       });
     }
-    if (!Number.isFinite(nextUnitWeightKg) || nextUnitWeightKg <= 0) {
+    if (
+      !Number.isFinite(nextUnitWeightKg) ||
+      nextUnitWeightKg <= 0 ||
+      nextUnitWeightKg > MAX_UNIT_WEIGHT_KG
+    ) {
       invalidParams.push({
         field: 'unit_weight_kg',
-        reason: 'Khối lượng đơn vị phải lớn hơn 0',
+        reason: `Khối lượng đơn vị phải lớn hơn 0 và tối đa ${MAX_UNIT_WEIGHT_KG} kg`,
         rejected_value: payload.unit_weight_kg,
       });
     }
@@ -507,34 +578,55 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
       );
     }
 
-    if (nextDiscountPrice >= nextOriginalPrice) {
+    if (nextDiscountPrice < 0 || nextDiscountPrice >= nextOriginalPrice) {
       throw unprocessable(
-        'Giá thanh lý (discount_price) bắt buộc phải nhỏ hơn giá gốc (original_price).',
+        'Giá giải cứu phải từ 0đ trở lên và thấp hơn giá gốc niêm yết.',
         'INVALID_DISCOUNT_PRICE',
         [
           {
             field: 'discount_price',
-            reason: 'Phải nhỏ hơn original_price',
+            reason: 'Phải >= 0 và nhỏ hơn original_price',
             rejected_value: nextDiscountPrice,
           },
         ]
       );
     }
 
-    if (expiryProvided && nextStatus === 'ACTIVE') {
-      const minExpiryMs = Date.now() + MIN_EXPIRY_MINUTES * 60 * 1000;
-      if (nextExpiryDate.getTime() < minExpiryMs) {
+    if (nextStatus === 'ACTIVE') {
+      if (nextExpiryDate.getTime() <= dbNow.getTime()) {
         throw unprocessable(
-          'Hạn sử dụng cập nhật phải còn tối thiểu 90 phút kể từ hiện tại (BR-04).',
-          'PRODUCT_NEAR_EXPIRY',
+          'Lô thực phẩm đã quá hạn sử dụng nên không thể mở bán lại.',
+          ERROR_CODES.PRODUCT_EXPIRED,
           [
             {
               field: 'expiry_time',
-              reason: 'Nhỏ hơn NOW() + 90 phút',
-              rejected_value: payload.expiry_time,
+              reason: 'Hạn sử dụng phải lớn hơn thời điểm hiện tại',
+              rejected_value: toIsoUtc(nextExpiryDate),
             },
           ]
         );
+      }
+
+      if (expiryProvided || existing.status !== 'ACTIVE') {
+        const isFreeRescueEligible =
+          Number(existing.discount_price) === 0 || nextDiscountPrice === 0 || nextAllowFreeRescue;
+        const requiredMinMinutes = isFreeRescueEligible
+          ? MIN_URGENT_EXPIRY_MINUTES
+          : MIN_EXPIRY_MINUTES;
+        const minExpiryMs = dbNow.getTime() + requiredMinMinutes * 60 * 1000;
+        if (nextExpiryDate.getTime() < minExpiryMs) {
+          throw unprocessable(
+            `Hạn sử dụng cập nhật phải còn tối thiểu ${requiredMinMinutes} phút kể từ hiện tại để đảm bảo an toàn thực phẩm.`,
+            ERROR_CODES.PRODUCT_NEAR_EXPIRY,
+            [
+              {
+                field: 'expiry_time',
+                reason: `Nhỏ hơn NOW() + ${requiredMinMinutes} phút`,
+                rejected_value: payload.expiry_time || toIsoUtc(nextExpiryDate),
+              },
+            ]
+          );
+        }
       }
     }
 
@@ -542,6 +634,9 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
       const category = await merchantRepository.findCategoryById(nextCategoryId, conn);
       if (!category) {
         throw notFound('Danh mục sản phẩm không tồn tại.', ERROR_CODES.RESOURCE_NOT_FOUND);
+      }
+      if (!category.is_active) {
+        throw unprocessable('Danh mục sản phẩm đã bị vô hiệu hóa.', 'CATEGORY_INACTIVE');
       }
     }
 
@@ -553,6 +648,8 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
         name: nextName,
         original_price: nextOriginalPrice,
         discount_price: nextDiscountPrice,
+        auto_markdown_enabled: nextAutoMarkdownEnabled,
+        allow_free_rescue: nextAllowFreeRescue,
         unit_weight_kg: nextUnitWeightKg,
         allergen_info: nextAllergenInfo,
         storage_condition: nextStorageCondition,
@@ -572,6 +669,67 @@ async function updateProduct(ownerUserId, rawProductId, payload = {}) {
   };
 }
 
+async function convertProductToFree(ownerUserId, rawProductId) {
+  const productId = parsePositiveId(rawProductId, 'id');
+  const store = await resolveMerchantStore(ownerUserId);
+
+  if (store.approval_status !== 'APPROVED') {
+    throw forbidden(
+      'Cửa hàng của bạn đang chờ xét duyệt hoặc chưa được kích hoạt nên không thể chuyển đổi sản phẩm.',
+      ERROR_CODES.STORE_NOT_APPROVED,
+      [
+        {
+          field: 'approval_status',
+          reason: 'Cửa hàng chưa được phê duyệt',
+          rejected_value: store.approval_status,
+        },
+      ]
+    );
+  }
+
+  const updatedRow = await withTransaction(async (conn) => {
+    const existing = await merchantRepository.lockProductById(conn, productId);
+    if (!existing) {
+      throw notFound('Không tìm thấy lô thực phẩm yêu cầu.', ERROR_CODES.RESOURCE_NOT_FOUND);
+    }
+    if (Number(existing.store_id) !== Number(store.id)) {
+      throw forbidden(
+        'Bạn không có quyền chuyển đổi sản phẩm của cửa hàng khác.',
+        ERROR_CODES.STORE_MISMATCH
+      );
+    }
+    if (existing.status !== 'ACTIVE') {
+      throw conflict(
+        'Chỉ có thể chuyển sang suất giải cứu 0đ đối với lô thực phẩm đang mở bán.',
+        'PRODUCT_UNAVAILABLE'
+      );
+    }
+    const dbNow = await merchantRepository.getDbNow(conn);
+    if (new Date(existing.expiry_time).getTime() <= dbNow.getTime()) {
+      throw unprocessable(
+        'Lô thực phẩm đã hết hạn sử dụng nên không thể chuyển sang suất giải cứu 0đ.',
+        ERROR_CODES.PRODUCT_EXPIRED
+      );
+    }
+    if (Number(existing.available_stock) <= 0) {
+      throw conflict(
+        'Lô thực phẩm này hiện không còn phần tồn kho khả dụng để chia sẻ 0đ.',
+        'OUT_OF_STOCK'
+      );
+    }
+
+    await merchantRepository.convertProductToFreeInTx(conn, productId);
+    return merchantRepository.findProductByIdWithCategory(productId, conn);
+  });
+
+  const { server_time } = getServerClockInfo();
+  return {
+    message: 'Đã chuyển lô thực phẩm sang suất giải cứu 0đ cộng đồng thành công.',
+    product: formatProduct(updatedRow),
+    server_time,
+  };
+}
+
 async function recallProduct(ownerUserId, rawProductId, payload = {}) {
   const productId = parsePositiveId(rawProductId, 'id');
   const store = await resolveMerchantStore(ownerUserId);
@@ -583,7 +741,15 @@ async function recallProduct(ownerUserId, rawProductId, payload = {}) {
       : DEFAULT_RECALL_REASON;
 
   const result = await withTransaction(async (conn) => {
-    // 1. Lock product FOR UPDATE and verify ownership & status
+    // 1. Canonical deadlock-free hierarchy: pickup_slots -> products -> orders
+    //    Pre-read affected pending slot IDs and lock them in ascending ID order before locking product
+    const preReadSlotIds = await merchantRepository.findPendingSlotIdsByProductId(conn, productId);
+    if (preReadSlotIds.length > 0) {
+      await merchantRepository.lockSlotsByIds(conn, preReadSlotIds);
+    }
+    const lockedSlotIdSet = new Set(preReadSlotIds);
+
+    // 2. Lock product FOR UPDATE and verify ownership & status
     const product = await merchantRepository.lockProductById(conn, productId);
     if (!product) {
       throw notFound('Không tìm thấy lô thực phẩm cần thu hồi.', ERROR_CODES.RESOURCE_NOT_FOUND);
@@ -596,12 +762,12 @@ async function recallProduct(ownerUserId, rawProductId, payload = {}) {
     }
     if (product.status === 'RECALLED') {
       throw conflict(
-        'Lô thực phẩm này đã được thu hồi an toàn (RECALLED) trước đó.',
+        'Lô thực phẩm này đã được thu hồi an toàn thực phẩm trước đó.',
         'PRODUCT_ALREADY_RECALLED'
       );
     }
 
-    // 2. Lock all PENDING orders for this product FOR UPDATE
+    // 3. Lock all PENDING orders for this product FOR UPDATE
     const pendingOrders = await merchantRepository.lockPendingOrdersByProductId(conn, productId);
     const affectedOrderIds = [];
     const affectedOrderCodes = [];
@@ -614,13 +780,13 @@ async function recallProduct(ownerUserId, rawProductId, payload = {}) {
       slotDecrementMap.set(slotId, (slotDecrementMap.get(slotId) || 0) + 1);
     }
 
-    // 3. Cancel all PENDING orders as CANCELLED_BY_SAFETY (VOIDED, ZERO customer penalty) & release pickup slots
+    // 4. Cancel all PENDING orders as CANCELLED_BY_SAFETY (VOIDED, ZERO customer penalty) & release pickup slots
     if (affectedOrderIds.length > 0) {
       await merchantRepository.cancelOrdersBySafetyInTx(conn, affectedOrderIds, reason);
-      await merchantRepository.decrementSlotOrdersInTx(conn, slotDecrementMap);
+      await merchantRepository.decrementSlotOrdersInTx(conn, slotDecrementMap, lockedSlotIdSet);
     }
 
-    // 4. Move available_stock + reserved_stock -> expired_unsold_stock and mark RECALLED (BR-03 + BR-04)
+    // 5. Move available_stock + reserved_stock -> expired_unsold_stock and mark RECALLED (BR-03 + BR-04)
     await merchantRepository.markProductRecalledInTx(conn, productId);
 
     const updatedProduct = await merchantRepository.findProductByIdWithCategory(productId, conn);
@@ -666,6 +832,20 @@ async function listSlots(ownerUserId, queryParams = {}) {
 async function createSlot(ownerUserId, payload = {}) {
   const store = await resolveMerchantStore(ownerUserId);
 
+  if (store.approval_status !== 'APPROVED') {
+    throw forbidden(
+      'Cửa hàng của bạn đang chờ xét duyệt hoặc chưa được kích hoạt nên chưa thể tạo khung giờ nhận hàng.',
+      ERROR_CODES.STORE_NOT_APPROVED,
+      [
+        {
+          field: 'approval_status',
+          reason: 'Cửa hàng chưa được phê duyệt',
+          rejected_value: store.approval_status,
+        },
+      ]
+    );
+  }
+
   let slotDateStr = null;
   if (payload.slot_date) {
     const trimmed = String(payload.slot_date).trim();
@@ -689,14 +869,14 @@ async function createSlot(ownerUserId, payload = {}) {
   const endDate = parseSlotDateTime(payload.slot_end, slotDateStr, 'slot_end');
 
   const maxOrders = Number(payload.max_orders);
-  if (!Number.isInteger(maxOrders) || maxOrders < 1) {
-    throw unprocessable(
-      'Sức chứa tối đa (max_orders) phải là số nguyên >= 1.',
+  if (!Number.isInteger(maxOrders) || maxOrders < 1 || maxOrders > MAX_SLOT_ORDERS) {
+    throw badRequest(
+      `Sức chứa tối đa (max_orders) phải là số nguyên từ 1 đến ${MAX_SLOT_ORDERS}.`,
       ERROR_CODES.VALIDATION_ERROR,
       [
         {
           field: 'max_orders',
-          reason: 'Phải là số nguyên >= 1',
+          reason: `Phải là số nguyên từ 1 đến ${MAX_SLOT_ORDERS}`,
           rejected_value: payload.max_orders,
         },
       ]
@@ -717,12 +897,129 @@ async function createSlot(ownerUserId, payload = {}) {
     );
   }
 
-  const finalSlotDate = slotDateStr || formatMySQLDate(startDate);
+  if (endDate.getTime() - startDate.getTime() > MAX_SLOT_DURATION_MS) {
+    throw unprocessable(
+      'Thời lượng mỗi khung giờ nhận hàng không được vượt quá 12 giờ.',
+      'INVALID_SLOT_TIME',
+      [
+        {
+          field: 'slot_end',
+          reason: 'Thời lượng khung giờ vượt quá 12 giờ',
+          rejected_value: payload.slot_end,
+        },
+      ]
+    );
+  }
+
+  const dbNow = await merchantRepository.getDbNow();
+  if (endDate.getTime() <= dbNow.getTime()) {
+    throw unprocessable(
+      'Không thể tạo khung giờ nhận hàng đã kết thúc trong quá khứ.',
+      'INVALID_SLOT_TIME',
+      [
+        {
+          field: 'slot_end',
+          reason: 'slot_end phải lớn hơn thời điểm hiện tại',
+          rejected_value: payload.slot_end,
+        },
+      ]
+    );
+  }
+
+  if (startDate.getTime() < dbNow.getTime() - MAX_PAST_SLOT_START_TOLERANCE_MS) {
+    throw unprocessable(
+      'Thời điểm bắt đầu khung giờ (slot_start) nằm quá xa trong quá khứ.',
+      'INVALID_SLOT_TIME',
+      [
+        {
+          field: 'slot_start',
+          reason: 'slot_start quá xa trong quá khứ',
+          rejected_value: payload.slot_start,
+        },
+      ]
+    );
+  }
+
+  const derivedSlotDate = formatMySQLDate(startDate);
+  if (slotDateStr && slotDateStr !== derivedSlotDate) {
+    throw unprocessable(
+      'Ngày khung giờ (slot_date) không khớp với ngày của thời điểm bắt đầu (slot_start).',
+      'INVALID_SLOT_TIME',
+      [
+        {
+          field: 'slot_date',
+          reason: `slot_date phải khớp ngày ${derivedSlotDate} theo múi giờ Việt Nam`,
+          rejected_value: payload.slot_date,
+        },
+      ]
+    );
+  }
+
+  const todayVn = formatMySQLDate(dbNow);
+  const endVnDate = formatMySQLDate(endDate);
+  if (derivedSlotDate === todayVn && endVnDate === todayVn) {
+    const startVnTime = formatMySQLTime(startDate);
+    const endVnTime = formatMySQLTime(endDate);
+    const openTime = store.open_time ? String(store.open_time) : null;
+    const closeTime = store.close_time ? String(store.close_time) : null;
+
+    if (openTime && startVnTime < openTime) {
+      throw unprocessable(
+        `Khung giờ nhận hàng phải bắt đầu từ sau giờ mở cửa của cửa hàng (${openTime.slice(0, 5)}).`,
+        'INVALID_SLOT_TIME',
+        [
+          {
+            field: 'slot_start',
+            reason: `Sớm hơn giờ mở cửa ${openTime}`,
+            rejected_value: payload.slot_start,
+          },
+        ]
+      );
+    }
+
+    if (closeTime && closeTime < '23:55:00' && endVnTime > closeTime) {
+      throw unprocessable(
+        `Khung giờ nhận hàng không được kết thúc sau giờ đóng cửa của cửa hàng (${closeTime.slice(0, 5)}).`,
+        'INVALID_SLOT_TIME',
+        [
+          {
+            field: 'slot_end',
+            reason: `Muộn hơn giờ đóng cửa ${closeTime}`,
+            rejected_value: payload.slot_end,
+          },
+        ]
+      );
+    }
+  }
+
+  const finalSlotDate = slotDateStr || derivedSlotDate;
+  const formattedStart = formatMySQLDateTime(startDate);
+  const formattedEnd = formatMySQLDateTime(endDate);
+
+  const duplicate = await merchantRepository.findExactDuplicateSlot(
+    store.id,
+    formattedStart,
+    formattedEnd
+  );
+  if (duplicate) {
+    throw conflict(
+      'Khung giờ nhận hàng với thời gian bắt đầu và kết thúc này đã tồn tại.',
+      ERROR_CODES.DUPLICATE_RESOURCE,
+      [
+        {
+          field: 'slot_start',
+          reason: 'Khung giờ trùng lặp hoàn toàn với khung giờ đã tạo',
+          rejected_value: payload.slot_start,
+        },
+      ]
+    );
+  }
+
   const slotId = await merchantRepository.insertSlot({
     store_id: store.id,
     slot_date: finalSlotDate,
-    slot_start: formatMySQLDateTime(startDate),
-    slot_end: formatMySQLDateTime(endDate),
+    slot_start: formattedStart,
+    slot_end: formattedEnd,
     max_orders: maxOrders,
   });
 
@@ -739,6 +1036,13 @@ async function deleteSlot(ownerUserId, rawSlotId) {
   const slotId = parsePositiveId(rawSlotId, 'id');
   const store = await resolveMerchantStore(ownerUserId);
 
+  if (store.approval_status !== 'APPROVED') {
+    throw forbidden(
+      'Cửa hàng của bạn đang chờ xét duyệt hoặc chưa được kích hoạt nên không thể xóa khung giờ.',
+      ERROR_CODES.STORE_NOT_APPROVED
+    );
+  }
+
   await withTransaction(async (conn) => {
     const slot = await merchantRepository.lockSlotById(conn, slotId);
     if (!slot) {
@@ -752,7 +1056,7 @@ async function deleteSlot(ownerUserId, rawSlotId) {
     }
     if (Number(slot.current_orders) > 0) {
       throw conflict(
-        'Không thể xóa khung giờ đang có đơn hàng chờ nhận (current_orders > 0).',
+        'Không thể xóa khung giờ vì đang có đơn hàng chờ khách đến nhận.',
         'SLOT_HAS_ACTIVE_ORDERS',
         [
           {
@@ -795,6 +1099,7 @@ module.exports = {
   listProducts,
   createProduct,
   updateProduct,
+  convertProductToFree,
   recallProduct,
   listSlots,
   createSlot,

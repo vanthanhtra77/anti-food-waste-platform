@@ -1,5 +1,8 @@
 import api, { createIdempotencyKey, unwrapPayload } from './client';
 
+const QUY_NHON_DEFAULT_LAT = 13.759;
+const QUY_NHON_DEFAULT_LNG = 109.2185;
+
 /**
  * Defensive normalizers ensure consistent shapes across all views while
  * staying 100% snake_case aligned with the backend API contract.
@@ -8,13 +11,25 @@ function normalizeProduct(raw) {
   if (!raw) return null;
   const originalPrice = Number(raw.original_price) || 0;
   const discountPrice = Number(raw.discount_price) || 0;
+  const effectivePrice =
+    raw.effective_price !== null && raw.effective_price !== undefined
+      ? Number(raw.effective_price)
+      : discountPrice;
+
+  const isFreeRescue = Boolean(
+    raw.is_free_rescue ||
+    effectivePrice === 0 ||
+    discountPrice === 0 ||
+    raw.rescue_tier === 'FREE_RESCUE'
+  );
+
   const computedDiscount =
     raw.discount_percent !== null && raw.discount_percent !== undefined
       ? Number(raw.discount_percent)
       : raw.discount_percentage !== null && raw.discount_percentage !== undefined
         ? Number(raw.discount_percentage)
         : originalPrice > 0
-          ? Math.round(((originalPrice - discountPrice) / originalPrice) * 100)
+          ? Math.round(((originalPrice - effectivePrice) / originalPrice) * 100)
           : 0;
 
   return {
@@ -24,7 +39,26 @@ function normalizeProduct(raw) {
     category_id: Number(raw.category_id ?? raw.category?.id ?? 0),
     original_price: originalPrice,
     discount_price: discountPrice,
+    effective_price: effectivePrice,
     discount_percent: computedDiscount,
+    auto_markdown_enabled: Boolean(raw.auto_markdown_enabled),
+    allow_free_rescue: Boolean(raw.allow_free_rescue),
+    is_free_rescue: isFreeRescue,
+    rescue_tier: raw.rescue_tier || (isFreeRescue ? 'FREE_RESCUE' : 'STANDARD'),
+    extra_markdown_percent: Number(raw.extra_markdown_percent ?? 0),
+    next_markdown_in_seconds:
+      raw.next_markdown_in_seconds !== null && raw.next_markdown_in_seconds !== undefined
+        ? Number(raw.next_markdown_in_seconds)
+        : null,
+    next_markdown_price:
+      raw.next_markdown_price !== null && raw.next_markdown_price !== undefined
+        ? Number(raw.next_markdown_price)
+        : null,
+    max_quantity_per_order: Number(raw.max_quantity_per_order ?? (isFreeRescue ? 2 : 5)),
+    store_zero_waste_rate:
+      raw.store_zero_waste_rate !== null && raw.store_zero_waste_rate !== undefined
+        ? Number(raw.store_zero_waste_rate)
+        : null,
     unit_weight_kg: Number(raw.unit_weight_kg) || 0,
     initial_stock: Number(raw.initial_stock ?? 0),
     available_stock: Number(raw.available_stock ?? 0),
@@ -39,9 +73,11 @@ function normalizeProduct(raw) {
           : null,
     store_name: raw.store_name || raw.store?.store_name || raw.store?.name || 'Cửa hàng đối tác',
     store_address: raw.store_address || raw.store?.address || '',
-    store_latitude: Number(raw.store_latitude ?? raw.latitude ?? raw.store?.latitude ?? 10.7769),
+    store_latitude: Number(
+      raw.store_latitude ?? raw.latitude ?? raw.store?.latitude ?? QUY_NHON_DEFAULT_LAT
+    ),
     store_longitude: Number(
-      raw.store_longitude ?? raw.longitude ?? raw.store?.longitude ?? 106.7009
+      raw.store_longitude ?? raw.longitude ?? raw.store?.longitude ?? QUY_NHON_DEFAULT_LNG
     ),
     close_time: raw.close_time || raw.store?.close_time || null,
     cut_off_time: raw.cut_off_time || raw.store?.cut_off_time || null,
@@ -56,6 +92,24 @@ function normalizeOrder(raw) {
   const nestedOrder = raw.order ? { ...raw.order } : { ...raw };
   const qrToken =
     raw.qr_token || nestedOrder.qr_token || raw.qr_ticket?.qr_token || raw.qr_code?.token || null;
+  const totalAmount = Number(nestedOrder.total_amount ?? nestedOrder.product?.total_amount ?? 0);
+
+  const rawStoreLat = nestedOrder.store_latitude ?? nestedOrder.store?.latitude;
+  const rawStoreLng = nestedOrder.store_longitude ?? nestedOrder.store?.longitude;
+  const storeLatitude =
+    rawStoreLat !== null &&
+    rawStoreLat !== undefined &&
+    rawStoreLat !== '' &&
+    Number.isFinite(Number(rawStoreLat))
+      ? Number(rawStoreLat)
+      : null;
+  const storeLongitude =
+    rawStoreLng !== null &&
+    rawStoreLng !== undefined &&
+    rawStoreLng !== '' &&
+    Number.isFinite(Number(rawStoreLng))
+      ? Number(rawStoreLng)
+      : null;
 
   return {
     ...nestedOrder,
@@ -63,7 +117,8 @@ function normalizeOrder(raw) {
     order_code: nestedOrder.order_code || `ORD-${nestedOrder.id}`,
     quantity: Number(nestedOrder.quantity ?? 1),
     unit_price: Number(nestedOrder.unit_price ?? nestedOrder.product?.unit_price ?? 0),
-    total_amount: Number(nestedOrder.total_amount ?? nestedOrder.product?.total_amount ?? 0),
+    total_amount: totalAmount,
+    is_free_rescue: Boolean(nestedOrder.is_free_rescue || totalAmount === 0),
     order_saved_kg: Number(nestedOrder.order_saved_kg ?? 0),
     product_name:
       nestedOrder.product_name || nestedOrder.product?.name || 'Suất thực phẩm giải cứu',
@@ -73,10 +128,8 @@ function normalizeOrder(raw) {
       nestedOrder.store?.name ||
       'Cửa hàng đối tác',
     store_address: nestedOrder.store_address || nestedOrder.store?.address || '',
-    store_latitude: Number(nestedOrder.store_latitude ?? nestedOrder.store?.latitude ?? 10.7769),
-    store_longitude: Number(
-      nestedOrder.store_longitude ?? nestedOrder.store?.longitude ?? 106.7009
-    ),
+    store_latitude: storeLatitude,
+    store_longitude: storeLongitude,
     customer_name:
       nestedOrder.customer_name ||
       nestedOrder.customer?.full_name ||
@@ -102,10 +155,6 @@ export const authApi = {
     const res = await api.post('/auth/register', payload);
     return unwrapPayload(res.data);
   },
-  async refresh() {
-    const res = await api.post('/auth/refresh');
-    return unwrapPayload(res.data);
-  },
   async logout() {
     const res = await api.post('/auth/logout');
     return unwrapPayload(res.data);
@@ -126,13 +175,29 @@ export const authApi = {
 };
 
 // =============================================================================
-// 2. DISCOVERY & CATEGORIES
+// 2. DISCOVERY, IMPACT SUMMARY & CATEGORIES
 // =============================================================================
 export const discoveryApi = {
   async getCategories() {
     const res = await api.get('/categories');
     const data = unwrapPayload(res.data);
     return Array.isArray(data) ? data : data?.items || [];
+  },
+  async getImpactSummary() {
+    const res = await api.get('/products/impact-summary');
+    const data = unwrapPayload(res.data);
+    return {
+      total_saved_kg: Number(data?.total_saved_kg ?? 0),
+      total_co2_prevented_kg: Number(data?.total_co2_prevented_kg ?? 0),
+      total_meals_saved: Number(data?.total_meals_saved ?? 0),
+      total_completed_orders: Number(data?.total_completed_orders ?? 0),
+      total_free_rescue_orders: Number(data?.total_free_rescue_orders ?? 0),
+      zero_waste_rate: Number(data?.zero_waste_rate ?? 0),
+      active_rescue_items: Number(data?.active_rescue_items ?? 0),
+      free_rescue_items: Number(data?.free_rescue_items ?? 0),
+      urgent_markdown_items: Number(data?.urgent_markdown_items ?? 0),
+      city: data?.city || 'TP. Quy Nhơn',
+    };
   },
   async getNearbyProducts(params) {
     const cleanParams = {};
@@ -144,10 +209,23 @@ export const discoveryApi = {
     const res = await api.get('/products/nearby', { params: cleanParams });
     const data = unwrapPayload(res.data);
     const items = Array.isArray(data) ? data : data?.items || [];
+    const nearestFallback = Array.isArray(data?.nearest_fallback) ? data.nearest_fallback : [];
     return {
       server_time: data?.server_time || null,
       count: Number(data?.count ?? items.length),
       items: items.map(normalizeProduct),
+      nearest_fallback: nearestFallback.map((s) => ({
+        ...s,
+        id: Number(s.id ?? s.store_id ?? 0),
+        store_id: Number(s.store_id ?? s.id ?? 0),
+        store_name: s.store_name || s.name || 'Cửa hàng đối tác Quy Nhơn',
+        address: s.address || s.store_address || '',
+        latitude: Number(s.latitude ?? s.store_latitude ?? QUY_NHON_DEFAULT_LAT),
+        longitude: Number(s.longitude ?? s.store_longitude ?? QUY_NHON_DEFAULT_LNG),
+        distance_km:
+          s.distance_km !== null && s.distance_km !== undefined ? Number(s.distance_km) : null,
+        active_items: Number(s.active_product_count ?? s.active_items ?? s.item_count ?? 0),
+      })),
     };
   },
   async getProductById(id) {
@@ -216,13 +294,6 @@ export const ordersApi = {
     });
     return unwrapPayload(res.data);
   },
-  async getReviews(storeId) {
-    const res = await api.get('/reviews', {
-      params: storeId ? { store_id: storeId } : {},
-    });
-    const data = unwrapPayload(res.data);
-    return Array.isArray(data) ? data : data?.items || [];
-  },
 };
 
 // =============================================================================
@@ -268,6 +339,10 @@ export const merchantApi = {
   },
   async updateProduct(id, payload) {
     const res = await api.put(`/merchant/products/${id}`, payload);
+    return unwrapPayload(res.data);
+  },
+  async convertProductToFree(productId) {
+    const res = await api.post(`/merchant/products/${productId}/convert-free`);
     return unwrapPayload(res.data);
   },
   async recallProduct(id, reason) {

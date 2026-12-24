@@ -4,7 +4,7 @@ const { query, withTransaction, closePool } = require('../config/db');
 
 const MAX_ORDERS_PER_CYCLE = 500;
 const PENALTY_LOCK_THRESHOLD = 3;
-const NO_SHOW_CANCEL_REASON = 'Quá hạn nhận hàng (No-Show) - Worker tự động xử lý';
+const NO_SHOW_CANCEL_REASON = 'Quá hạn 15 phút sau khung giờ hẹn không đến nhận';
 
 let cronTask = null;
 let isRunning = false;
@@ -30,7 +30,7 @@ async function processNextExpiredOrder() {
       `SELECT id, order_code, customer_id, store_id, product_id, pickup_slot_id, quantity, order_status
        FROM orders
        WHERE order_status = 'PENDING'
-         AND expires_at < NOW()
+         AND expires_at <= NOW()
        ORDER BY expires_at ASC
        LIMIT 1
        FOR UPDATE SKIP LOCKED`
@@ -135,7 +135,7 @@ async function processNextExpiredOrder() {
 }
 
 /**
- * Step B: Expire ACTIVE products whose expiry_time <= NOW() while preserving BR-03 conservation.
+ * Step B: Expire ACTIVE and HIDDEN products whose expiry_time <= NOW() while preserving BR-03 conservation.
  *
  * @returns {Promise<number>}
  */
@@ -143,7 +143,7 @@ async function expireOutdatedProducts() {
   const candidates = await query(
     `SELECT id
      FROM products
-     WHERE status = 'ACTIVE'
+     WHERE status IN ('ACTIVE', 'HIDDEN')
        AND expiry_time <= NOW()
      ORDER BY id ASC`
   );
@@ -163,13 +163,17 @@ async function expireOutdatedProducts() {
         [candidate.id]
       );
       const product = rows[0];
-      if (!product || product.status !== 'ACTIVE' || new Date(product.expiry_time) > dbNow) {
+      if (
+        !product ||
+        !['ACTIVE', 'HIDDEN'].includes(product.status) ||
+        new Date(product.expiry_time) > dbNow
+      ) {
         return false;
       }
 
       const available = Number(product.available_stock);
       const reserved = Number(product.reserved_stock);
-      const nextStatus = reserved === 0 ? 'EXPIRED' : 'ACTIVE';
+      const nextStatus = reserved === 0 ? 'EXPIRED' : product.status;
 
       if (available === 0 && nextStatus === product.status) {
         return false;
@@ -193,6 +197,21 @@ async function expireOutdatedProducts() {
   }
 
   return expiredProductsCount;
+}
+
+/**
+ * Step C: Transition ACTIVE penalties older than 30 days to SERVED.
+ *
+ * @returns {Promise<number>}
+ */
+async function markServedPenalties() {
+  const result = await query(
+    `UPDATE penalty_logs
+     SET status = 'SERVED'
+     WHERE status = 'ACTIVE'
+       AND created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)`
+  );
+  return Number(result.affectedRows || 0);
 }
 
 /**
@@ -227,14 +246,18 @@ async function runExpirationCycle() {
       }
     }
 
-    // Step B: Sweep ACTIVE products whose expiry_time <= NOW()
+    // Step B: Sweep ACTIVE & HIDDEN products whose expiry_time <= NOW()
     const expiredProducts = await expireOutdatedProducts();
+
+    // Step C: Transition ACTIVE penalties older than 30 days to SERVED
+    const servedPenalties = await markServedPenalties();
 
     const stats = {
       processed_orders: processedOrders,
       penalties_created: penaltiesCreated,
       accounts_locked: accountsLocked,
       expired_products: expiredProducts,
+      served_penalties: servedPenalties,
     };
 
     const durationMs = Math.round((Number(process.hrtime.bigint() - startNs) / 1e6) * 100) / 100;
@@ -290,7 +313,12 @@ function startWorker() {
     isRunning = true;
     try {
       const stats = await runExpirationCycle();
-      if (stats.processed_orders > 0 || stats.expired_products > 0 || env.LOG_LEVEL === 'debug') {
+      if (
+        stats.processed_orders > 0 ||
+        stats.expired_products > 0 ||
+        stats.served_penalties > 0 ||
+        env.LOG_LEVEL === 'debug'
+      ) {
         console.log(
           JSON.stringify({
             timestamp: new Date().toISOString(),

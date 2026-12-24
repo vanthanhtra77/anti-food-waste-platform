@@ -17,6 +17,10 @@ const pool = mysql.createPool({
   allowPublicKeyRetrieval: true,
 });
 
+pool.on('connection', (connection) => {
+  connection.query("SET time_zone = '+07:00'");
+});
+
 /**
  * Execute a parameterized SQL query using the singleton pool.
  * Returns `rows` (Array for SELECT, ResultSetHeader for INSERT/UPDATE/DELETE).

@@ -1,5 +1,5 @@
 /**
- * Server Clock Skew Synchronization & Formatting Utilities (BR-02 / BR-05)
+ * Server Clock Synchronization & Formatting Utilities
  * Synchronizes all client countdowns with backend X-Server-Time / X-Server-Timestamp headers.
  */
 
@@ -65,7 +65,21 @@ export function formatCountdown(totalSeconds) {
   const hh = String(hours).padStart(2, '0');
   const mm = String(minutes).padStart(2, '0');
   const ss = String(seconds).padStart(2, '0');
-  return days > 0 ? `${days}d ${hh}:${mm}:${ss}` : `${hh}:${mm}:${ss}`;
+  return days > 0 ? `${days} ngày ${hh}:${mm}:${ss}` : `${hh}:${mm}:${ss}`;
+}
+
+export function formatShortDuration(totalSeconds) {
+  const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  if (safe <= 0) return 'vài giây';
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.ceil((safe % 3600) / 60);
+  if (hours > 0 && minutes > 0 && minutes < 60) {
+    return `${hours} giờ ${minutes} phút`;
+  }
+  if (hours > 0) {
+    return `${hours + (minutes >= 60 ? 1 : 0)} giờ`;
+  }
+  return `${Math.max(1, minutes)} phút`;
 }
 
 export function formatCurrency(amount) {
@@ -93,7 +107,7 @@ export function formatTimeHM(value) {
     return str.slice(0, 5);
   }
   const ms = parseDateMs(value);
-  if (!Number.isFinite(ms)) return str;
+  if (!Number.isFinite(ms)) return '--:--';
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
@@ -116,6 +130,15 @@ export function toLocalDateTimeInputValue(date) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+export function formatRoleLabel(role) {
+  const labels = {
+    CUSTOMER: 'Khách hàng',
+    MERCHANT: 'Đối tác cửa hàng',
+    ADMIN: 'Quản trị viên',
+  };
+  return labels[role] || 'Thành viên';
+}
+
 /**
  * Computes urgency level from remaining seconds until product expiry:
  * - critical: < 90m (Crimson pulsing)
@@ -130,9 +153,9 @@ export function getExpiryUrgency(remainingSeconds) {
 }
 
 /**
- * Computes BR-05 cancellation penalty status based on server-synced clock:
+ * Computes cancellation penalty status based on server-synced clock:
  * NOW <= slot_end - 30m => free cancel (0 penalty)
- * NOW >  slot_end - 30m => late cancel (+1 LATE_CANCEL penalty)
+ * NOW >  slot_end - 30m => late cancel (+1 violation)
  */
 export function evaluateCancellationPenalty(slotEndTime, nowMs = getServerNowMs()) {
   const endMs = parseDateMs(slotEndTime);
@@ -148,22 +171,124 @@ export function evaluateCancellationPenalty(slotEndTime, nowMs = getServerNowMs(
   };
 }
 
+function floorMarkdownPrice(rawPrice, baseDiscountPrice) {
+  if (baseDiscountPrice <= 0) return 0;
+  if (baseDiscountPrice <= 1000) {
+    const step500 = Math.floor(rawPrice / 500) * 500;
+    const candidate = step500 > 0 ? step500 : Math.floor(rawPrice);
+    return Math.max(0, Math.min(baseDiscountPrice, candidate));
+  }
+  const floored = Math.floor(rawPrice / 1000) * 1000;
+  return Math.min(baseDiscountPrice, Math.max(1000, floored));
+}
+
+/**
+ * Computes live time-decay rescue pricing mirroring backend pricing tiers:
+ * - FREE_RESCUE:     discount_price === 0 OR (allow_free_rescue && remaining in (0, 90m])
+ * - LAST_CHANCE:     auto_markdown_enabled && remaining in (0, 90m] (-40%, floored & clamped <= base)
+ * - URGENT_MARKDOWN: auto_markdown_enabled && remaining in (90m, 180m] (-20%, floored & clamped <= base)
+ * - STANDARD:        otherwise
+ */
+export function computeLiveRescuePricing(product, nowMs = getServerNowMs()) {
+  if (!product) {
+    return {
+      effective_price: 0,
+      discount_percent: 0,
+      is_free_rescue: false,
+      rescue_tier: 'STANDARD',
+      extra_markdown_percent: 0,
+      next_markdown_in_seconds: null,
+      next_markdown_price: null,
+      max_quantity_per_order: 5,
+      remaining_seconds: 0,
+    };
+  }
+
+  const originalPrice = Number(product.original_price ?? 0);
+  const baseDiscountPrice = Number(product.discount_price ?? 0);
+  const autoMarkdownEnabled = Boolean(product.auto_markdown_enabled);
+  const allowFreeRescue = Boolean(product.allow_free_rescue);
+  const expiryMs = parseDateMs(product.expiry_time);
+  const hasValidExpiry = Number.isFinite(expiryMs);
+  const remainingSeconds = hasValidExpiry ? Math.max(0, Math.floor((expiryMs - nowMs) / 1000)) : 0;
+  const remainingMinutes = hasValidExpiry ? (expiryMs - nowMs) / 60000 : 0;
+
+  let isFreeRescue = false;
+  let effectivePrice = baseDiscountPrice;
+  let rescueTier = 'STANDARD';
+  let extraMarkdownPercent = 0;
+  let nextMarkdownInSeconds = null;
+  let nextMarkdownPrice = null;
+
+  if (baseDiscountPrice === 0) {
+    isFreeRescue = true;
+    effectivePrice = 0;
+    rescueTier = 'FREE_RESCUE';
+    extraMarkdownPercent = 100;
+  } else if (remainingMinutes > 0 && remainingMinutes <= 90 && allowFreeRescue) {
+    isFreeRescue = true;
+    effectivePrice = 0;
+    rescueTier = 'FREE_RESCUE';
+    extraMarkdownPercent = 100;
+  } else if (autoMarkdownEnabled && remainingMinutes > 0 && remainingMinutes <= 90) {
+    effectivePrice = floorMarkdownPrice(baseDiscountPrice * 0.6, baseDiscountPrice);
+    rescueTier = 'LAST_CHANCE';
+    extraMarkdownPercent = effectivePrice < baseDiscountPrice ? 40 : 0;
+  } else if (autoMarkdownEnabled && remainingMinutes > 90 && remainingMinutes <= 180) {
+    effectivePrice = floorMarkdownPrice(baseDiscountPrice * 0.8, baseDiscountPrice);
+    rescueTier = 'URGENT_MARKDOWN';
+    extraMarkdownPercent = effectivePrice < baseDiscountPrice ? 20 : 0;
+    nextMarkdownInSeconds = Math.max(0, Math.floor(remainingSeconds - 90 * 60));
+    nextMarkdownPrice = allowFreeRescue
+      ? 0
+      : floorMarkdownPrice(baseDiscountPrice * 0.6, baseDiscountPrice);
+  } else {
+    effectivePrice = baseDiscountPrice;
+    rescueTier = 'STANDARD';
+    extraMarkdownPercent = 0;
+    if (remainingMinutes > 180 && autoMarkdownEnabled) {
+      nextMarkdownInSeconds = Math.max(0, Math.floor(remainingSeconds - 180 * 60));
+      nextMarkdownPrice = floorMarkdownPrice(baseDiscountPrice * 0.8, baseDiscountPrice);
+    } else if (remainingMinutes > 90 && !autoMarkdownEnabled && allowFreeRescue) {
+      nextMarkdownInSeconds = Math.max(0, Math.floor(remainingSeconds - 90 * 60));
+      nextMarkdownPrice = 0;
+    }
+  }
+
+  const discountPercent =
+    originalPrice > 0
+      ? Math.max(0, Math.round(((originalPrice - effectivePrice) / originalPrice) * 100))
+      : 0;
+
+  return {
+    effective_price: effectivePrice,
+    discount_percent: discountPercent,
+    is_free_rescue: isFreeRescue,
+    rescue_tier: rescueTier,
+    extra_markdown_percent: extraMarkdownPercent,
+    next_markdown_in_seconds: nextMarkdownInSeconds,
+    next_markdown_price: nextMarkdownPrice,
+    max_quantity_per_order: isFreeRescue ? 2 : 5,
+    remaining_seconds: remainingSeconds,
+  };
+}
+
 /**
  * Generates a fallback food illustration photo URL based on category or product name.
+ * Strips Vietnamese diacritics before keyword matching and uses word boundaries to avoid false hits.
  */
 export function getProductImage(product) {
   if (product?.image_url) return product.image_url;
-  const text =
-    `${product?.name || ''} ${product?.category_name || product?.category?.name || ''}`.toLowerCase();
+  const text = `${product?.name || ''} ${product?.category_name || product?.category?.name || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd');
+
   if (text.includes('croissant')) {
     return 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=700&q=80';
   }
-  if (
-    text.includes('baguette') ||
-    text.includes('bánh mì') ||
-    text.includes('banh mi') ||
-    text.includes('banh ngot')
-  ) {
+  if (text.includes('baguette') || text.includes('banh mi') || text.includes('banh ngot')) {
     return 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=700&q=80';
   }
   if (text.includes('salad')) {
@@ -172,39 +297,42 @@ export function getProductImage(product) {
   if (text.includes('sushi') || text.includes('ca hoi')) {
     return 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?auto=format&fit=crop&w=700&q=80';
   }
-  if (
-    text.includes('com') ||
-    text.includes('cơm') ||
-    text.includes('ga') ||
-    text.includes('teriyaki')
-  ) {
+  if (/\bcom\b|\bga\b|teriyaki/.test(text)) {
     return 'https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=700&q=80';
   }
-  if (
-    text.includes('tao') ||
-    text.includes('táo') ||
-    text.includes('trai cay') ||
-    text.includes('rau')
-  ) {
+  if (/\btao\b|\bapple\b|trai cay|rau cu|\brau\b/.test(text)) {
     return 'https://images.unsplash.com/photo-1610832958506-aa56368176cf?auto=format&fit=crop&w=700&q=80';
   }
-  if (text.includes('sua') || text.includes('sữa') || text.includes('milk')) {
+  if (/\bsua\b|\bmilk\b/.test(text)) {
     return 'https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=700&q=80';
   }
-  if (text.includes('mousse') || text.includes('dau') || text.includes('kem')) {
+  if (text.includes('mousse') || /\bdau\b|\bkem\b/.test(text)) {
     return 'https://images.unsplash.com/photo-1587314168485-3236d6710814?auto=format&fit=crop&w=700&q=80';
   }
-  if (text.includes('nuoc') || text.includes('tra') || text.includes('uong')) {
+  if (text.includes('nuoc') || /\btra\b|\buong\b/.test(text)) {
     return 'https://images.unsplash.com/photo-1558857563-b37cf5a7d653?auto=format&fit=crop&w=700&q=80';
   }
   return 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=700&q=80';
 }
 
+let sharedAudioCtx = null;
+
+function getSharedAudioContext() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
 export function playBeep(type = 'scan') {
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = getSharedAudioContext();
+    if (!ctx) return;
     const notes = type === 'success' ? [523.25, 659.25, 783.99, 1046.5] : [880];
     notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -226,38 +354,38 @@ export function playBeep(type = 'scan') {
 
 export const ORDER_STATUS_META = {
   PENDING: {
-    label: 'Chờ nhận tại quầy',
-    shortLabel: 'PENDING',
+    label: 'Đang chờ nhận',
+    shortLabel: 'Chờ nhận',
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
   },
   COMPLETED: {
-    label: 'Đã bàn giao (COD)',
-    shortLabel: 'COMPLETED',
+    label: 'Đã giải cứu xong',
+    shortLabel: 'Hoàn tất',
     badgeClass: 'bg-eco-50 text-eco-800 border-eco-200',
   },
   CANCELLED_BY_CUSTOMER: {
-    label: 'Khách hủy đúng hạn',
-    shortLabel: 'HỦY MIỄN PHÍ',
+    label: 'Đã hủy đúng hạn',
+    shortLabel: 'Hủy miễn phí',
     badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
   },
   CANCELLED_LATE: {
-    label: 'Hủy muộn (+1 lỗi)',
-    shortLabel: 'HỦY MUỘN',
+    label: 'Hủy sát giờ (+1 lỗi)',
+    shortLabel: 'Hủy sát giờ',
     badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
   },
   CANCELLED_BY_MERCHANT: {
     label: 'Cửa hàng hủy',
-    shortLabel: 'QUÁN HỦY',
+    shortLabel: 'Quán hủy',
     badgeClass: 'bg-orange-50 text-orange-800 border-orange-200',
   },
   CANCELLED_BY_SAFETY: {
-    label: 'Thu hồi ATVSTP (0 lỗi)',
-    shortLabel: 'RECALL ATVSTP',
+    label: 'Thu hồi an toàn (0 lỗi)',
+    shortLabel: 'Thu hồi an toàn',
     badgeClass: 'bg-purple-50 text-purple-800 border-purple-200',
   },
   EXPIRED: {
-    label: 'Quá hạn (No-Show)',
-    shortLabel: 'EXPIRED',
+    label: 'Quá hạn nhận món',
+    shortLabel: 'Quá hạn',
     badgeClass: 'bg-crimson-50 text-crimson-700 border-crimson-200',
   },
 };

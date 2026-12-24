@@ -1,7 +1,13 @@
 const { withTransaction } = require('../../config/db');
+const env = require('../../config/env');
 const checkinRepository = require('./checkin.repository');
 const { verifyQrToken, buildOrderQrTicket } = require('../../utils/qrCrypto');
-const { formatMySQLDate, toIsoUtc, addMinutes } = require('../../utils/timeUtils');
+const {
+  formatMySQLDate,
+  formatDateTimeVN,
+  toIsoUtc,
+  addMinutes,
+} = require('../../utils/timeUtils');
 const {
   badRequest,
   unauthorized,
@@ -13,6 +19,20 @@ const {
 } = require('../../utils/problemDetails');
 
 const EARLY_CHECKIN_MINUTES = 15;
+
+const ORDER_STATUS_VN = {
+  PENDING: 'đang chờ nhận',
+  COMPLETED: 'đã hoàn tất bàn giao',
+  CANCELLED_BY_CUSTOMER: 'đã hủy bởi khách hàng',
+  CANCELLED_LATE: 'đã hủy sát giờ',
+  CANCELLED_BY_MERCHANT: 'đã bị cửa hàng hủy',
+  CANCELLED_BY_SAFETY: 'đã hủy do thu hồi an toàn thực phẩm',
+  EXPIRED: 'đã quá hạn nhận hàng',
+};
+
+function formatOrderStatusVN(status) {
+  return ORDER_STATUS_VN[status] || 'không còn hiệu lực';
+}
 
 function formatMerchantOrder(row, includeQrForPending = true) {
   const isPending = row.order_status === 'PENDING';
@@ -38,6 +58,7 @@ function formatMerchantOrder(row, includeQrForPending = true) {
     quantity: Number(row.quantity),
     unit_price: Number(row.unit_price),
     total_amount: Number(row.total_amount),
+    is_free_rescue: Number(row.total_amount) === 0,
     order_saved_kg: Number(row.order_saved_kg),
     expires_at: toIsoUtc(row.expires_at),
     order_status: row.order_status,
@@ -65,7 +86,7 @@ async function listMerchantOrders(merchantUserId, queryParams = {}) {
   const store = await checkinRepository.findStoreByOwnerId(merchantUserId);
   if (!store) {
     throw notFound(
-      'Tài khoản Merchant hiện chưa liên kết với cửa hàng nào.',
+      'Tài khoản đối tác hiện chưa liên kết với cửa hàng nào.',
       ERROR_CODES.RESOURCE_NOT_FOUND
     );
   }
@@ -76,7 +97,8 @@ async function listMerchantOrders(merchantUserId, queryParams = {}) {
       : null;
 
   const rows = await checkinRepository.findOrdersByStoreId(store.id, statusFilter);
-  const items = rows.map((row) => formatMerchantOrder(row, true));
+  const includeQrForPending = env.NODE_ENV !== 'production';
+  const items = rows.map((row) => formatMerchantOrder(row, includeQrForPending));
 
   return {
     server_time: new Date().toISOString(),
@@ -93,7 +115,7 @@ async function verifyQr(merchantUserId, body = {}) {
   const qrToken = typeof body.qr_token === 'string' ? body.qr_token.trim() : '';
   if (!qrToken) {
     throw badRequest(
-      'Vui lòng cung cấp chuỗi qr_token để xác thực.',
+      'Vui lòng quét hoặc nhập mã vé QR để kiểm tra đơn hàng.',
       ERROR_CODES.VALIDATION_ERROR,
       [{ field: 'qr_token', reason: 'Thiếu mã qr_token', rejected_value: body.qr_token }]
     );
@@ -102,15 +124,21 @@ async function verifyQr(merchantUserId, body = {}) {
   const merchantStore = await checkinRepository.findStoreByOwnerId(merchantUserId);
   if (!merchantStore) {
     throw notFound(
-      'Tài khoản Merchant hiện chưa liên kết với cửa hàng nào.',
+      'Tài khoản đối tác hiện chưa liên kết với cửa hàng nào.',
       ERROR_CODES.RESOURCE_NOT_FOUND
+    );
+  }
+  if (merchantStore.approval_status !== 'APPROVED') {
+    throw forbidden(
+      'Cửa hàng hiện chưa được phê duyệt hoặc đã bị tạm đình chỉ nên không thể đối soát vé QR.',
+      ERROR_CODES.STORE_NOT_APPROVED
     );
   }
 
   const verified = verifyQrToken(qrToken);
   if (!verified.valid) {
     throw unauthorized(
-      'Chữ ký số HMAC-SHA256 của vé QR không hợp lệ hoặc vé đã bị giả mạo.',
+      'Mã vé QR không hợp lệ hoặc không thể xác thực. Vui lòng kiểm tra lại vé của khách hàng.',
       'INVALID_QR_SIGNATURE'
     );
   }
@@ -128,15 +156,12 @@ async function verifyQr(merchantUserId, body = {}) {
   }
 
   if (row.qr_token_hash !== verified.token_hash) {
-    throw unauthorized(
-      'Mã băm xác thực của vé QR không khớp với dữ liệu đơn hàng gốc.',
-      'INVALID_QR_SIGNATURE'
-    );
+    throw unauthorized('Mã vé QR không khớp với thông tin đơn hàng gốc.', 'INVALID_QR_SIGNATURE');
   }
 
   if (Number(row.store_id) !== Number(merchantStore.id)) {
     throw forbidden(
-      `Đơn hàng ${row.order_code} thuộc về cửa hàng '${row.store_name}'. Bạn không có quyền đối soát vé của cửa hàng khác (BR-07).`,
+      `Đơn hàng ${row.order_code} thuộc về cửa hàng '${row.store_name}'. Bạn không có quyền đối soát vé của cửa hàng khác.`,
       ERROR_CODES.STORE_MISMATCH,
       [
         {
@@ -150,7 +175,7 @@ async function verifyQr(merchantUserId, body = {}) {
 
   if (row.order_status !== 'PENDING') {
     throw conflict(
-      `Đơn hàng ${row.order_code} đã được xử lý trước đó (trạng thái hiện tại: ${row.order_status}).`,
+      `Đơn hàng ${row.order_code} đã được xử lý trước đó (${formatOrderStatusVN(row.order_status)}).`,
       ERROR_CODES.ORDER_ALREADY_PROCESSED
     );
   }
@@ -161,7 +186,7 @@ async function verifyQr(merchantUserId, body = {}) {
 
   if (dbNow.getTime() < earliestCheckin.getTime()) {
     throw unprocessable(
-      `Chưa đến khung giờ tiếp nhận đơn hàng. Vé chỉ hợp lệ từ ${toIsoUtc(earliestCheckin)} (trước giờ hẹn 15 phút).`,
+      `Chưa đến khung giờ tiếp nhận đơn hàng. Vé chỉ hợp lệ từ ${formatDateTimeVN(earliestCheckin)} (trước giờ hẹn 15 phút).`,
       'CHECKIN_TOO_EARLY',
       [
         {
@@ -175,7 +200,7 @@ async function verifyQr(merchantUserId, body = {}) {
 
   if (dbNow.getTime() > expiresAtDate.getTime()) {
     throw conflict(
-      `Đơn hàng ${row.order_code} đã quá hạn nhận hàng (${toIsoUtc(expiresAtDate)}) và không còn hiệu lực bàn giao.`,
+      `Đơn hàng ${row.order_code} đã quá hạn nhận hàng vào lúc ${formatDateTimeVN(expiresAtDate)} nên không còn hiệu lực bàn giao.`,
       'ORDER_EXPIRED',
       [
         {
@@ -188,11 +213,13 @@ async function verifyQr(merchantUserId, body = {}) {
   }
 
   const formattedOrder = formatMerchantOrder(row, false);
+  const isFreeRescue = Number(row.total_amount) === 0;
   return {
     verified: true,
     step: 1,
     order_status: 'PENDING',
     cod_amount_due: Number(row.total_amount),
+    is_free_rescue: isFreeRescue,
     order: formattedOrder,
     server_time: new Date().toISOString(),
   };
@@ -212,7 +239,7 @@ async function confirmHandover(merchantUserId, rawOrderId, body = {}) {
 
   if (body.cod_collected !== true) {
     throw badRequest(
-      'Bắt buộc xác nhận đã thu đủ tiền mặt COD tại quầy (cod_collected = true) trước khi bàn giao.',
+      'Vui lòng xác nhận đã hoàn tất bàn giao và thanh toán (nếu có) tại quầy trước khi chốt đơn.',
       ERROR_CODES.VALIDATION_ERROR,
       [
         {
@@ -224,24 +251,35 @@ async function confirmHandover(merchantUserId, rawOrderId, body = {}) {
     );
   }
 
-  let verifiedQr = null;
-  if (
-    body.qr_token !== undefined &&
-    body.qr_token !== null &&
-    String(body.qr_token).trim() !== ''
-  ) {
-    verifiedQr = verifyQrToken(String(body.qr_token).trim());
-    if (!verifiedQr.valid) {
-      throw unauthorized('Chữ ký số HMAC-SHA256 của vé QR không hợp lệ.', 'INVALID_QR_SIGNATURE');
-    }
+  const qrToken = typeof body.qr_token === 'string' ? body.qr_token.trim() : '';
+  if (!qrToken) {
+    throw badRequest(
+      'Vui lòng quét mã vé QR hợp lệ của khách hàng trước khi xác nhận bàn giao đơn hàng.',
+      ERROR_CODES.VALIDATION_ERROR,
+      [{ field: 'qr_token', reason: 'Thiếu mã qr_token bắt buộc', rejected_value: body.qr_token }]
+    );
+  }
+
+  const verifiedQr = verifyQrToken(qrToken);
+  if (!verifiedQr.valid) {
+    throw unauthorized(
+      'Mã vé QR không hợp lệ. Vui lòng quét lại vé của khách hàng.',
+      'INVALID_QR_SIGNATURE'
+    );
   }
 
   return withTransaction(async (conn) => {
     const merchantStore = await checkinRepository.findStoreByOwnerId(merchantUserId, conn);
     if (!merchantStore) {
       throw notFound(
-        'Tài khoản Merchant hiện chưa liên kết với cửa hàng nào.',
+        'Tài khoản đối tác hiện chưa liên kết với cửa hàng nào.',
         ERROR_CODES.RESOURCE_NOT_FOUND
+      );
+    }
+    if (merchantStore.approval_status !== 'APPROVED') {
+      throw forbidden(
+        'Cửa hàng hiện chưa được phê duyệt hoặc đã bị tạm đình chỉ nên không thể xác nhận bàn giao đơn hàng.',
+        ERROR_CODES.STORE_NOT_APPROVED
       );
     }
 
@@ -260,31 +298,49 @@ async function confirmHandover(merchantUserId, rawOrderId, body = {}) {
 
     if (Number(order.store_id) !== Number(merchantStore.id)) {
       throw forbidden(
-        `Đơn hàng ${order.order_code} không thuộc cửa hàng của bạn (BR-07).`,
+        `Đơn hàng ${order.order_code} không thuộc cửa hàng của bạn.`,
         ERROR_CODES.STORE_MISMATCH
       );
     }
 
     if (order.order_status !== 'PENDING') {
       throw conflict(
-        `Đơn hàng ${order.order_code} đã ở trạng thái '${order.order_status}' và không thể bàn giao lại.`,
+        `Đơn hàng ${order.order_code} đã được xử lý (${formatOrderStatusVN(order.order_status)}) và không thể bàn giao lại.`,
         ERROR_CODES.ORDER_ALREADY_PROCESSED
       );
     }
 
-    if (verifiedQr) {
-      if (
-        Number(verifiedQr.payload.order_id) !== Number(order.id) ||
-        order.qr_token_hash !== verifiedQr.token_hash
-      ) {
-        throw unauthorized(
-          'Vé QR không khớp với đơn hàng đang xác nhận bàn giao.',
-          'INVALID_QR_SIGNATURE'
+    if (
+      Number(verifiedQr.payload.order_id) !== Number(order.id) ||
+      Number(verifiedQr.payload.store_id) !== Number(merchantStore.id) ||
+      order.qr_token_hash !== verifiedQr.token_hash
+    ) {
+      throw unauthorized(
+        'Vé QR không khớp với đơn hàng đang xác nhận bàn giao.',
+        'INVALID_QR_SIGNATURE'
+      );
+    }
+
+    const dbNow = await checkinRepository.getDbNow(conn);
+    const slotRow = await checkinRepository.findPickupSlotById(conn, order.pickup_slot_id);
+    if (slotRow) {
+      const slotStartDate = new Date(slotRow.slot_start);
+      const earliestCheckin = addMinutes(slotStartDate, -EARLY_CHECKIN_MINUTES);
+      if (dbNow.getTime() < earliestCheckin.getTime()) {
+        throw unprocessable(
+          `Chưa đến khung giờ tiếp nhận đơn hàng. Vé chỉ hợp lệ từ ${formatDateTimeVN(earliestCheckin)} (trước giờ hẹn 15 phút).`,
+          ERROR_CODES.CHECKIN_TOO_EARLY,
+          [
+            {
+              field: 'slot_start',
+              reason: 'Thời điểm bàn giao sớm hơn slot_start - 15 phút',
+              rejected_value: toIsoUtc(slotStartDate),
+            },
+          ]
         );
       }
     }
 
-    const dbNow = await checkinRepository.getDbNow(conn);
     if (dbNow.getTime() > new Date(order.expires_at).getTime()) {
       throw conflict(
         `Đơn hàng ${order.order_code} đã hết hạn nhận hàng và không thể xác nhận bàn giao.`,
@@ -293,9 +349,9 @@ async function confirmHandover(merchantUserId, rawOrderId, body = {}) {
     }
 
     const quantity = Number(order.quantity);
-    const orderSavedKg = Number((quantity * Number(product.unit_weight_kg)).toFixed(2));
+    const orderSavedKg = Number(order.order_saved_kg);
 
-    await checkinRepository.completeOrderHandover(conn, order.id, orderSavedKg);
+    await checkinRepository.completeOrderHandover(conn, order.id);
     await checkinRepository.transferReservedToSold(conn, product.id, quantity);
 
     const hydratedRow = await checkinRepository.findHydratedOrderById(order.id, conn);
@@ -304,6 +360,7 @@ async function confirmHandover(merchantUserId, rawOrderId, body = {}) {
     return {
       order: updatedOrder,
       order_saved_kg: orderSavedKg,
+      is_free_rescue: Number(order.total_amount) === 0,
       server_time: new Date().toISOString(),
     };
   });

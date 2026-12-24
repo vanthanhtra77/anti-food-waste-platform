@@ -1,13 +1,37 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
+const jwt = require('jsonwebtoken');
 const env = require('../config/env');
 const { query } = require('../config/db');
 const { getMetricsSnapshot } = require('../middlewares/requestMonitor');
 const { getWorkerStatus } = require('../worker/expirationWorker');
-const { AppError, notFound, ERROR_CODES } = require('../utils/problemDetails');
+const { AppError, forbidden, notFound, ERROR_CODES } = require('../utils/problemDetails');
 
 const router = express.Router();
+const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+function isLoopbackRequest(req) {
+  const candidates = [req.ip, req.socket?.remoteAddress, req.connection?.remoteAddress].filter(
+    Boolean
+  );
+  return candidates.some((addr) => LOOPBACK_IPS.has(String(addr).trim()));
+}
+
+function hasValidAdminBearerToken(req) {
+  const authHeader = req.headers.authorization || req.headers.Authorization;
+  if (!authHeader || typeof authHeader !== 'string') return false;
+  const parts = authHeader.split(' ');
+  if (parts.length !== 2 || parts[0].toLowerCase() !== 'bearer') return false;
+  const token = parts[1].trim();
+  if (!token) return false;
+  try {
+    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET);
+    return String(decoded.role || '').toUpperCase() === 'ADMIN';
+  } catch (_err) {
+    return false;
+  }
+}
 
 function bytesToMb(bytes) {
   return Math.round((bytes / (1024 * 1024)) * 100) / 100;
@@ -114,6 +138,15 @@ router.get('/metrics', (req, res, next) => {
   if (!env.METRICS_ENABLED) {
     return next(
       notFound('Endpoint metrics đã bị vô hiệu hóa trong cấu hình.', ERROR_CODES.RESOURCE_NOT_FOUND)
+    );
+  }
+
+  if (!isLoopbackRequest(req) && !hasValidAdminBearerToken(req)) {
+    return next(
+      forbidden(
+        'Chỉ quản trị viên hoặc hệ thống giám sát nội bộ mới có quyền truy cập metrics.',
+        ERROR_CODES.FORBIDDEN_ACCESS
+      )
     );
   }
 

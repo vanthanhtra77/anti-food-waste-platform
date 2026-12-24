@@ -14,13 +14,78 @@ const {
 } = require('../../utils/problemDetails');
 
 const BCRYPT_ROUNDS = 10;
-const ACCESS_EXPIRES_SECONDS = 900;
-const REFRESH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** @type {Set<string>} In-memory revoked refresh token JTIs for rotation & logout */
-const revokedRefreshJtis = new Set();
+function parseExpiresInSeconds(spec, fallbackSeconds) {
+  if (typeof spec === 'number' && Number.isFinite(spec) && spec > 0) {
+    return Math.floor(spec);
+  }
+  if (typeof spec !== 'string') {
+    return fallbackSeconds;
+  }
+  const trimmed = spec.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const num = Number(trimmed);
+    return num > 0 ? num : fallbackSeconds;
+  }
+  const match = trimmed.match(/^(\d+)\s*([smhd])$/i);
+  if (!match) {
+    return fallbackSeconds;
+  }
+  const amount = Number(match[1]);
+  const unit = match[2].toLowerCase();
+  const multipliers = { s: 1, m: 60, h: 3600, d: 86400 };
+  const seconds = amount * multipliers[unit];
+  return seconds > 0 ? seconds : fallbackSeconds;
+}
+
+function getAccessExpiresSeconds() {
+  return parseExpiresInSeconds(env.JWT_ACCESS_EXPIRES, 900);
+}
+
+function getRefreshMaxAgeMs() {
+  return parseExpiresInSeconds(env.JWT_REFRESH_EXPIRES, 7 * 24 * 60 * 60) * 1000;
+}
+
+/** @type {Map<string, number>} In-memory revoked refresh token JTIs mapped to expiry timestamp (ms) */
+const revokedRefreshJtis = new Map();
+
+function pruneRevokedRefreshJtis(nowMs = Date.now()) {
+  for (const [jti, expMs] of revokedRefreshJtis.entries()) {
+    if (expMs <= nowMs) {
+      revokedRefreshJtis.delete(jti);
+    }
+  }
+}
+
+function revokeRefreshJti(jti, expSeconds) {
+  const nowMs = Date.now();
+  if (revokedRefreshJtis.size > 0) {
+    pruneRevokedRefreshJtis(nowMs);
+  }
+  const expMs =
+    typeof expSeconds === 'number' && Number.isFinite(expSeconds)
+      ? expSeconds * 1000
+      : nowMs + getRefreshMaxAgeMs();
+  if (expMs > nowMs) {
+    revokedRefreshJtis.set(jti, expMs);
+  }
+}
+
+function isRefreshJtiRevoked(jti) {
+  const nowMs = Date.now();
+  const expMs = revokedRefreshJtis.get(jti);
+  if (expMs === undefined) {
+    return false;
+  }
+  if (expMs <= nowMs) {
+    revokedRefreshJtis.delete(jti);
+    return false;
+  }
+  return true;
+}
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^[0-9+\-\s]{8,20}$/;
 
 function isPenaltyCurrentlyActive(penaltyUntil) {
   if (!penaltyUntil) return false;
@@ -104,17 +169,35 @@ async function register({ email, password, full_name, phone }) {
   const normalizedName = typeof full_name === 'string' ? full_name.trim() : '';
   const normalizedPhone = typeof phone === 'string' ? phone.trim() : '';
 
-  if (!normalizedEmail || !EMAIL_REGEX.test(normalizedEmail)) {
-    invalidParams.push({ field: 'email', reason: 'Email không đúng định dạng hợp lệ' });
+  if (!normalizedEmail || normalizedEmail.length > 100 || !EMAIL_REGEX.test(normalizedEmail)) {
+    invalidParams.push({
+      field: 'email',
+      reason: 'Email không đúng định dạng hợp lệ hoặc vượt quá 100 ký tự',
+    });
   }
-  if (typeof password !== 'string' || password.length < 6) {
-    invalidParams.push({ field: 'password', reason: 'Mật khẩu phải có ít nhất 6 ký tự' });
+  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    invalidParams.push({
+      field: 'password',
+      reason: 'Mật khẩu phải có từ 6 đến 128 ký tự',
+    });
   }
-  if (!normalizedName || normalizedName.length < 2) {
-    invalidParams.push({ field: 'full_name', reason: 'Họ và tên phải có ít nhất 2 ký tự' });
+  if (!normalizedName || normalizedName.length < 2 || normalizedName.length > 100) {
+    invalidParams.push({
+      field: 'full_name',
+      reason: 'Họ và tên phải có từ 2 đến 100 ký tự',
+    });
   }
-  if (!normalizedPhone || normalizedPhone.length < 8) {
-    invalidParams.push({ field: 'phone', reason: 'Số điện thoại không hợp lệ' });
+  const phoneDigits = normalizedPhone.replace(/\D/g, '');
+  if (
+    !normalizedPhone ||
+    !PHONE_REGEX.test(normalizedPhone) ||
+    phoneDigits.length < 8 ||
+    phoneDigits.length > 15
+  ) {
+    invalidParams.push({
+      field: 'phone',
+      reason: 'Số điện thoại không hợp lệ (chỉ gồm số, 8–15 chữ số, tối đa 20 ký tự)',
+    });
   }
 
   if (invalidParams.length > 0) {
@@ -148,7 +231,7 @@ async function register({ email, password, full_name, phone }) {
   return {
     access_token: accessToken,
     token_type: 'Bearer',
-    expires_in: ACCESS_EXPIRES_SECONDS,
+    expires_in: getAccessExpiresSeconds(),
     server_time: new Date().toISOString(),
     user: serializeUser(createdUser, null),
     refresh_token: refreshToken,
@@ -200,7 +283,7 @@ async function login({ email, password }) {
   return {
     access_token: accessToken,
     token_type: 'Bearer',
-    expires_in: ACCESS_EXPIRES_SECONDS,
+    expires_in: getAccessExpiresSeconds(),
     server_time: new Date().toISOString(),
     user: serializeUser(user, store),
     refresh_token: refreshToken,
@@ -210,7 +293,7 @@ async function login({ email, password }) {
 async function refresh(refreshToken) {
   if (!refreshToken || typeof refreshToken !== 'string') {
     throw unauthorized(
-      'Không tìm thấy Refresh Token. Vui lòng đăng nhập lại.',
+      'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
       ERROR_CODES.INVALID_REFRESH_TOKEN
     );
   }
@@ -220,14 +303,14 @@ async function refresh(refreshToken) {
     decoded = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET);
   } catch (_err) {
     throw unauthorized(
-      'Refresh Token không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.',
+      'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.',
       ERROR_CODES.INVALID_REFRESH_TOKEN
     );
   }
 
-  if (decoded.type !== 'refresh' || !decoded.jti || revokedRefreshJtis.has(decoded.jti)) {
+  if (decoded.type !== 'refresh' || !decoded.jti || isRefreshJtiRevoked(decoded.jti)) {
     throw unauthorized(
-      'Refresh Token đã bị thu hồi hoặc không hợp lệ.',
+      'Phiên đăng nhập đã kết thúc hoặc bị thu hồi. Vui lòng đăng nhập lại.',
       ERROR_CODES.INVALID_REFRESH_TOKEN
     );
   }
@@ -246,7 +329,7 @@ async function refresh(refreshToken) {
   }
 
   // Rotate refresh token: revoke the old jti and issue a fresh pair
-  revokedRefreshJtis.add(decoded.jti);
+  revokeRefreshJti(decoded.jti, decoded.exp);
 
   const store =
     user.role === 'MERCHANT' ? await authRepository.findStoreByOwnerUserId(user.id) : null;
@@ -257,7 +340,7 @@ async function refresh(refreshToken) {
   return {
     access_token: newAccessToken,
     token_type: 'Bearer',
-    expires_in: ACCESS_EXPIRES_SECONDS,
+    expires_in: getAccessExpiresSeconds(),
     server_time: new Date().toISOString(),
     refresh_token: newRefreshToken,
   };
@@ -268,7 +351,7 @@ function logout(refreshToken) {
     try {
       const decoded = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET);
       if (decoded && decoded.jti) {
-        revokedRefreshJtis.add(decoded.jti);
+        revokeRefreshJti(decoded.jti, decoded.exp);
       }
     } catch (_err) {
       // Token may already be expired; clearing cookie is still idempotent
@@ -310,7 +393,7 @@ function getRefreshCookieOptions() {
     secure: env.NODE_ENV === 'production',
     sameSite: env.NODE_ENV === 'production' ? 'strict' : 'lax',
     path: '/api/v1/auth',
-    maxAge: REFRESH_MAX_AGE_MS,
+    maxAge: getRefreshMaxAgeMs(),
   };
 }
 
@@ -321,4 +404,5 @@ module.exports = {
   logout,
   getCurrentUserProfile,
   getRefreshCookieOptions,
+  parseExpiresInSeconds,
 };

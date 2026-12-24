@@ -39,8 +39,8 @@ function AppRoutes() {
       <main className="flex-1">
         <Routes>
           <Route path="/" element={<DiscoveryPage />} />
-          <Route path="/login" element={<AuthPage mode="login" />} />
-          <Route path="/register" element={<AuthPage mode="register" />} />
+          <Route path="/login" element={<AuthPage key="login" mode="login" />} />
+          <Route path="/register" element={<AuthPage key="register" mode="register" />} />
           <Route
             path="/orders"
             element={
@@ -70,8 +70,8 @@ function AppRoutes() {
       </main>
       <footer className="mt-10 border-t border-slate-200 bg-white py-5 text-center text-xs text-slate-500">
         <p>
-          <strong>EcoRescue · Anti-Food Waste Platform</strong> — Hệ thống bán và giải cứu thực phẩm
-          cận ngày (React + Vite + Tailwind CSS + Express + MySQL 8.0)
+          <strong>EcoRescue · TP. Quy Nhơn</strong> — Nền tảng bán và giải cứu thực phẩm cận hạn ·
+          Chung tay giảm lãng phí thực phẩm mỗi ngày
         </p>
       </footer>
     </div>

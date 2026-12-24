@@ -64,9 +64,12 @@ async function logout(req, res, next) {
       (req.body && req.body.refresh_token);
 
     authService.logout(token);
+    const { httpOnly, secure, sameSite, path } = authService.getRefreshCookieOptions();
     res.clearCookie(REFRESH_COOKIE_NAME, {
-      httpOnly: true,
-      path: '/api/v1/auth',
+      httpOnly,
+      secure,
+      sameSite,
+      path,
     });
 
     return res.status(200).json({

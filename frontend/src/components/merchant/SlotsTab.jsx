@@ -1,26 +1,73 @@
-import { useState } from 'react';
-import { CalendarClock, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, CalendarClock, Plus, Trash2, X } from 'lucide-react';
 import { merchantApi } from '../../api/endpoints';
 import { useToast } from '../../context/ToastContext';
-import { formatTimeHM, toLocalDateTimeInputValue } from '../../utils/format';
+import {
+  formatTimeHM,
+  getServerNowMs,
+  parseDateMs,
+  toLocalDateTimeInputValue,
+} from '../../utils/format';
+
+function formatSlotDateVN(slotDate, fallbackDateTime) {
+  const raw = String(slotDate || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const [yyyy, mm, dd] = raw.split('-');
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  const ms = parseDateMs(fallbackDateTime);
+  if (Number.isFinite(ms)) {
+    const d = new Date(ms);
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(
+      2,
+      '0'
+    )}/${d.getFullYear()}`;
+  }
+  return '—';
+}
 
 export default function SlotsTab({ slots = [], onChanged }) {
   const toast = useToast();
-  const defaultStart = new Date(Date.now() + 60 * 60 * 1000);
-  const defaultEnd = new Date(Date.now() + 150 * 60 * 1000);
 
-  const [slotStart, setSlotStart] = useState(toLocalDateTimeInputValue(defaultStart));
-  const [slotEnd, setSlotEnd] = useState(toLocalDateTimeInputValue(defaultEnd));
+  const [slotStart, setSlotStart] = useState(() =>
+    toLocalDateTimeInputValue(new Date(Date.now() + 60 * 60 * 1000))
+  );
+  const [slotEnd, setSlotEnd] = useState(() =>
+    toLocalDateTimeInputValue(new Date(Date.now() + 150 * 60 * 1000))
+  );
   const [maxOrders, setMaxOrders] = useState(10);
   const [creating, setCreating] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [confirmDeleteSlot, setConfirmDeleteSlot] = useState(null);
+
+  useEffect(() => {
+    if (!confirmDeleteSlot) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setConfirmDeleteSlot(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmDeleteSlot]);
 
   const handleCreateSlot = async (e) => {
     e.preventDefault();
+    const startDate = new Date(slotStart);
+    const endDate = new Date(slotEnd);
+    if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime())) {
+      toast.warning('Vui lòng chọn thời gian bắt đầu và kết thúc hợp lệ.');
+      return;
+    }
+    if (startDate.getTime() <= getServerNowMs()) {
+      toast.warning('Giờ bắt đầu khung nhận hàng phải ở thời điểm trong tương lai.');
+      return;
+    }
+    if (endDate.getTime() <= startDate.getTime()) {
+      toast.warning('Giờ kết thúc khung nhận hàng phải lớn hơn giờ bắt đầu.');
+      return;
+    }
+
     setCreating(true);
     try {
-      const startDate = new Date(slotStart);
-      const endDate = new Date(slotEnd);
       const slotDateStr = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(
         2,
         '0'
@@ -31,7 +78,7 @@ export default function SlotsTab({ slots = [], onChanged }) {
         slot_end: endDate.toISOString(),
         max_orders: Number(maxOrders),
       });
-      toast.success('Đã tạo khung giờ nhận hàng (Pickup Slot) mới!');
+      toast.success('Đã tạo khung giờ nhận hàng mới thành công!');
       onChanged();
     } catch (err) {
       toast.error(err);
@@ -40,11 +87,13 @@ export default function SlotsTab({ slots = [], onChanged }) {
     }
   };
 
-  const handleDeleteSlot = async (slot) => {
-    setDeletingId(slot.id);
+  const handleConfirmDeleteSlot = async () => {
+    if (!confirmDeleteSlot) return;
+    setDeletingId(confirmDeleteSlot.id);
     try {
-      await merchantApi.deleteSlot(slot.id);
+      await merchantApi.deleteSlot(confirmDeleteSlot.id);
       toast.success('Đã xóa khung giờ nhận hàng trống.');
+      setConfirmDeleteSlot(null);
       onChanged();
     } catch (err) {
       toast.error(err);
@@ -64,15 +113,13 @@ export default function SlotsTab({ slots = [], onChanged }) {
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
             <CalendarClock className="h-5 w-5 text-eco-700" />
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">Tạo Khung giờ mới</h3>
-              <p className="text-[11px] text-slate-500">Điều phối sức chứa quầy (BR-02)</p>
+              <h3 className="text-sm font-extrabold text-slate-900">Tạo khung giờ nhận hàng</h3>
+              <p className="text-[11px] text-slate-500">Điều phối lượt khách đến quầy nhận món</p>
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              Bắt đầu (slot_start)
-            </label>
+            <label className="mb-1 block text-xs font-bold text-slate-700">Giờ bắt đầu</label>
             <input
               type="datetime-local"
               required
@@ -83,9 +130,7 @@ export default function SlotsTab({ slots = [], onChanged }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">
-              Kết thúc (slot_end)
-            </label>
+            <label className="mb-1 block text-xs font-bold text-slate-700">Giờ kết thúc</label>
             <input
               type="datetime-local"
               required
@@ -97,7 +142,7 @@ export default function SlotsTab({ slots = [], onChanged }) {
 
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-700">
-              Sức chứa tối đa (max_orders)
+              Số đơn tối đa trong khung giờ
             </label>
             <input
               type="number"
@@ -124,13 +169,13 @@ export default function SlotsTab({ slots = [], onChanged }) {
       {/* Existing Slots Cards */}
       <div className="lg:col-span-8">
         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="border-b border-slate-100 pb-3 mb-4 flex items-center justify-between">
+          <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
               <h3 className="text-sm font-extrabold text-slate-900">
-                Danh sách Pickup Slots đang hoạt động
+                Danh sách khung giờ nhận hàng đang mở
               </h3>
               <p className="text-xs text-slate-500">
-                Chỉ có thể xóa khung giờ chưa có đơn hàng nào (<code>current_orders = 0</code>).
+                Chỉ có thể xóa các khung giờ chưa có khách đặt đơn.
               </p>
             </div>
             <span className="rounded-full bg-eco-50 px-3 py-1 text-xs font-bold text-eco-800">
@@ -161,19 +206,24 @@ export default function SlotsTab({ slots = [], onChanged }) {
                           {formatTimeHM(s.slot_start)} — {formatTimeHM(s.slot_end)}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          Ngày: {String(s.slot_date || '').slice(0, 10)} · Slot #{s.id}
+                          Ngày: {formatSlotDateVN(s.slot_date, s.slot_start)}
                         </div>
                       </div>
                       <button
                         type="button"
-                        disabled={deletingId === s.id}
-                        onClick={() => handleDeleteSlot(s)}
+                        disabled={deletingId === s.id || current > 0}
+                        onClick={() => setConfirmDeleteSlot(s)}
+                        aria-label={
+                          current > 0
+                            ? 'Không thể xóa khung giờ đang có đơn'
+                            : 'Xóa khung giờ trống'
+                        }
                         title={
                           current > 0
                             ? 'Không thể xóa khung giờ đang có đơn'
                             : 'Xóa khung giờ trống'
                         }
-                        className="rounded-xl border border-crimson-200 bg-white p-2 text-crimson-600 transition hover:bg-crimson-50 disabled:opacity-40"
+                        className="rounded-xl border border-crimson-200 bg-white p-2 text-crimson-600 transition hover:bg-crimson-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -202,6 +252,62 @@ export default function SlotsTab({ slots = [], onChanged }) {
           )}
         </div>
       </div>
+      {/* Confirm Delete Slot Modal */}
+      {confirmDeleteSlot && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-slot-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between bg-crimson-600 px-6 py-4 text-white">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5" />
+                <h4 id="delete-slot-modal-title" className="text-base font-extrabold">
+                  Xác nhận xóa khung giờ
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteSlot(null)}
+                aria-label="Đóng"
+                className="rounded-xl bg-white/15 p-1.5 text-white hover:bg-white/25"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-xs leading-relaxed text-slate-700">
+                Bạn có chắc chắn muốn xóa khung giờ nhận hàng{' '}
+                <strong>
+                  {formatTimeHM(confirmDeleteSlot.slot_start)} —{' '}
+                  {formatTimeHM(confirmDeleteSlot.slot_end)}
+                </strong>{' '}
+                (ngày {formatSlotDateVN(confirmDeleteSlot.slot_date, confirmDeleteSlot.slot_start)})
+                không? Hành động này không thể hoàn tác.
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteSlot(null)}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingId === confirmDeleteSlot.id}
+                  onClick={handleConfirmDeleteSlot}
+                  className="rounded-xl bg-crimson-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-crimson-700 disabled:opacity-50"
+                >
+                  {deletingId === confirmDeleteSlot.id ? 'Đang xóa...' : 'Xác nhận xóa'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

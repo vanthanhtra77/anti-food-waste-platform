@@ -131,11 +131,11 @@ describe('Suite 01: Health, Dual-JWT Auth, RBAC RFC 7807 & Haversine Discovery',
     expect(merchantForbidden.headers['content-type']).toMatch(/application\/problem\+json/);
   });
 
-  test('GET /api/v1/products/nearby filters by Haversine radius, category, sort and GET /products/:id returns detail', async () => {
-    // Near District 1 (Le Thanh Ton): 1km radius should find Store 1 & Store 3, exclude farther stores
+  test('GET /api/v1/products/nearby filters by Haversine radius, category, sort, GET /products/impact-summary & GET /products/:id returns detail', async () => {
+    // Near ĐH Quy Nhơn (13.7590, 109.2185): 1km radius finds Store 1 (~0.26km) & Store 3 (~0.69km), excludes farther stores
     const nearby1km = await request(app)
       .get('/api/v1/products/nearby')
-      .query({ lat: 10.7726, lng: 106.698, radius: 1, sort: 'distance' });
+      .query({ lat: 13.759, lng: 109.2185, radius: 1, sort: 'distance' });
 
     expect(nearby1km.status).toBe(200);
     expect(nearby1km.body.count).toBeGreaterThan(0);
@@ -148,16 +148,28 @@ describe('Suite 01: Health, Dual-JWT Auth, RBAC RFC 7807 & Haversine Discovery',
     // 10km radius with category_id=1 and sort=price
     const nearbyCat1 = await request(app)
       .get('/api/v1/products/nearby')
-      .query({ lat: 10.7726, lng: 106.698, radius: 10, category_id: 1, sort: 'price' });
+      .query({ lat: 13.759, lng: 109.2185, radius: 10, category_id: 1, sort: 'price' });
 
     expect(nearbyCat1.status).toBe(200);
     expect(nearbyCat1.body.items.length).toBeGreaterThanOrEqual(2);
     for (let i = 1; i < nearbyCat1.body.items.length; i += 1) {
+      expect(nearbyCat1.body.items[i].effective_price).toBeGreaterThanOrEqual(
+        nearbyCat1.body.items[i - 1].effective_price
+      );
       expect(nearbyCat1.body.items[i].discount_price).toBeGreaterThanOrEqual(
         nearbyCat1.body.items[i - 1].discount_price
       );
     }
     expect(nearbyCat1.body.items.every((p) => p.category_id === 1)).toBe(true);
+
+    // Public community impact summary endpoint
+    const impactRes = await request(app).get('/api/v1/products/impact-summary');
+    expect(impactRes.status).toBe(200);
+    expect(impactRes.body.city).toBe('TP. Quy Nhơn');
+    expect(typeof impactRes.body.total_saved_kg).toBe('number');
+    expect(typeof impactRes.body.total_co2_prevented_kg).toBe('number');
+    expect(typeof impactRes.body.zero_waste_rate).toBe('number');
+    expect(impactRes.body.active_rescue_items).toBeGreaterThan(0);
 
     // Product detail endpoint
     const detailRes = await request(app).get('/api/v1/products/1');

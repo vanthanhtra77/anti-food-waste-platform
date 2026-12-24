@@ -2,6 +2,8 @@ const { withTransaction } = require('../../config/db');
 const adminRepository = require('./admin.repository');
 const { ERROR_CODES, badRequest, notFound, conflict } = require('../../utils/problemDetails');
 const { toIsoUtc, getServerClockInfo } = require('../../utils/timeUtils');
+const { computeZeroWasteRate } = require('../../utils/rescuePricing');
+const { parseBoolean } = require('../../utils/parseBoolean');
 
 const ALLOWED_STORE_STATUS_FILTERS = ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SUSPENDED'];
 const ALLOWED_APPROVAL_TARGETS = ['APPROVED', 'REJECTED', 'SUSPENDED'];
@@ -103,6 +105,7 @@ async function getDashboard() {
     lockedCustomersCount,
     storeStatusRows,
     orderSummary,
+    productStockTotals,
     activePenaltiesCount,
     topStoreRows,
   ] = await Promise.all([
@@ -110,6 +113,7 @@ async function getDashboard() {
     adminRepository.getLockedCustomersCount(),
     adminRepository.getStoresByStatus(),
     adminRepository.getOrdersSummary(),
+    adminRepository.getProductStockTotals(),
     adminRepository.getActivePenaltiesCount(),
     adminRepository.getTopStoresBySavedKg(5),
   ]);
@@ -155,6 +159,11 @@ async function getDashboard() {
     cod_recovered: Number(Number(row.cod_recovered || 0).toFixed(2)),
   }));
 
+  const zeroWasteRate = computeZeroWasteRate(
+    productStockTotals.total_sold_stock,
+    productStockTotals.total_expired_unsold_stock
+  );
+
   const { server_time } = getServerClockInfo();
   return {
     total_users: totalUsers,
@@ -163,6 +172,7 @@ async function getDashboard() {
     orders_by_status: ordersByStatus,
     total_saved_kg: Number(Number(orderSummary.totals?.total_saved_kg || 0).toFixed(2)),
     total_cod_recovered: Number(Number(orderSummary.totals?.total_cod_recovered || 0).toFixed(2)),
+    zero_waste_rate: zeroWasteRate,
     active_penalties_count: activePenaltiesCount,
     locked_customers_count: lockedCustomersCount,
     top_stores: topStores,
@@ -256,7 +266,7 @@ async function createCategory(payload = {}) {
     payload.description !== undefined && payload.description !== null
       ? String(payload.description).trim() || null
       : null;
-  const isActive = payload.is_active !== undefined ? Boolean(payload.is_active) : true;
+  const isActive = parseBoolean(payload.is_active, true, 'is_active');
 
   if (!name || name.length > 50) {
     throw badRequest('Tên danh mục là bắt buộc và tối đa 50 ký tự.', ERROR_CODES.VALIDATION_ERROR, [
@@ -301,7 +311,9 @@ async function updateCategory(rawCategoryId, payload = {}) {
         : String(payload.description).trim() || null
       : existing.description;
   const nextIsActive =
-    payload.is_active !== undefined ? Boolean(payload.is_active) : Boolean(existing.is_active);
+    payload.is_active !== undefined
+      ? parseBoolean(payload.is_active, Boolean(existing.is_active), 'is_active')
+      : Boolean(existing.is_active);
 
   if (!nextName || nextName.length > 50) {
     throw badRequest('Tên danh mục là bắt buộc và tối đa 50 ký tự.', ERROR_CODES.VALIDATION_ERROR, [
@@ -418,7 +430,19 @@ async function waivePenalty(adminUserId, rawPenaltyId, payload = {}) {
   }
 
   const result = await withTransaction(async (conn) => {
-    // 1. Lock penalty row FOR UPDATE
+    // 1. Lightweight lookup to acquire locks in canonical deadlock-free hierarchy: users -> penalty_logs
+    const penaltyMeta = await adminRepository.findPenaltyMetaById(conn, penaltyId);
+    if (!penaltyMeta) {
+      throw notFound(
+        'Không tìm thấy bản ghi vi phạm cần miễn giảm.',
+        ERROR_CODES.RESOURCE_NOT_FOUND
+      );
+    }
+
+    // 2. Lock customer user row FIRST (Level 1)
+    const customer = await adminRepository.lockUserById(conn, penaltyMeta.customer_id);
+
+    // 3. Lock penalty row SECOND
     const penalty = await adminRepository.lockPenaltyById(conn, penaltyId);
     if (!penalty) {
       throw notFound(
@@ -440,8 +464,6 @@ async function waivePenalty(adminUserId, rawPenaltyId, payload = {}) {
       );
     }
 
-    // 2. Lock customer user row FOR UPDATE
-    const customer = await adminRepository.lockUserById(conn, penalty.customer_id);
     const hadActivePenaltyLock = Boolean(
       customer && customer.penalty_until && new Date(customer.penalty_until).getTime() > Date.now()
     );

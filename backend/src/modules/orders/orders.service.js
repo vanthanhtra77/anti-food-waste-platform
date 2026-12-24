@@ -5,9 +5,11 @@ const { buildOrderQrTicket } = require('../../utils/qrCrypto');
 const {
   formatMySQLDate,
   formatMySQLDateTime,
+  formatDateTimeVN,
   toIsoUtc,
   addMinutes,
 } = require('../../utils/timeUtils');
+const { computeRescuePricing } = require('../../utils/rescuePricing');
 const {
   badRequest,
   forbidden,
@@ -18,10 +20,25 @@ const {
 } = require('../../utils/problemDetails');
 
 const MIN_EXPIRY_MINUTES = 90;
+const MIN_URGENT_EXPIRY_MINUTES = 20;
 const MAX_ACTIVE_PENDING_ORDERS = 2;
 const GRACE_PERIOD_MINUTES = 15;
 const FREE_CANCEL_BEFORE_SLOT_END_MINUTES = 30;
 const PENALTY_LOCK_THRESHOLD = 3;
+
+const ORDER_STATUS_VN = {
+  PENDING: 'đang chờ nhận',
+  COMPLETED: 'đã hoàn tất bàn giao',
+  CANCELLED_BY_CUSTOMER: 'đã được hủy',
+  CANCELLED_LATE: 'đã hủy sát giờ',
+  CANCELLED_BY_MERCHANT: 'đã bị cửa hàng hủy',
+  CANCELLED_BY_SAFETY: 'đã hủy do thu hồi an toàn thực phẩm',
+  EXPIRED: 'đã quá hạn nhận hàng',
+};
+
+function formatOrderStatusVN(status) {
+  return ORDER_STATUS_VN[status] || 'không còn hiệu lực';
+}
 
 function generateOrderCode() {
   // Max 12 chars (schema VARCHAR(12)): "ORD-" + 8 uppercase hex chars = 12 chars
@@ -31,9 +48,11 @@ function generateOrderCode() {
 function combineDateAndTime(slotDateVal, timeStr) {
   const datePart =
     slotDateVal instanceof Date ? formatMySQLDate(slotDateVal) : String(slotDateVal).slice(0, 10);
-  const [year, month, day] = datePart.split('-').map(Number);
-  const [hours, minutes, seconds = 0] = String(timeStr).split(':').map(Number);
-  return new Date(year, month - 1, day, hours, minutes, seconds);
+  const [h = '00', m = '00', s = '00'] = String(timeStr || '00:00:00').split(':');
+  const hh = String(h).padStart(2, '0');
+  const mm = String(m).padStart(2, '0');
+  const ss = String(s).padStart(2, '0');
+  return new Date(`${datePart}T${hh}:${mm}:${ss}+07:00`);
 }
 
 function formatHydratedOrder(row, nowDate = new Date()) {
@@ -59,6 +78,7 @@ function formatHydratedOrder(row, nowDate = new Date()) {
     quantity: Number(row.quantity),
     unit_price: Number(row.unit_price),
     total_amount: Number(row.total_amount),
+    is_free_rescue: Number(row.total_amount) === 0,
     order_saved_kg: Number(row.order_saved_kg),
     expires_at: toIsoUtc(row.expires_at),
     order_status: row.order_status,
@@ -118,7 +138,7 @@ async function reserveOrder(customerId, body = {}) {
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 5) {
     invalidParams.push({
       field: 'quantity',
-      reason: 'Số lượng đặt giữ phải là số nguyên từ 1 đến 5 phần (BR-01)',
+      reason: 'Số lượng đặt giữ phải là số nguyên từ 1 đến 5 phần',
       rejected_value: body.quantity,
     });
   }
@@ -142,12 +162,12 @@ async function reserveOrder(customerId, body = {}) {
     }
     if (user.penalty_until && new Date(user.penalty_until) > dbNow) {
       throw forbidden(
-        `Tài khoản đang bị tạm khóa quyền đặt giữ đến ${toIsoUtc(user.penalty_until)} do tích lũy vi phạm No-Show/Hủy muộn (BR-06).`,
+        `Tài khoản đang bị tạm khóa quyền đặt giữ đến ${formatDateTimeVN(user.penalty_until)} do có nhiều lần không đến nhận hàng hoặc hủy đơn sát giờ.`,
         'ACCOUNT_LOCKED',
         [
           {
             field: 'penalty_until',
-            reason: 'Đang trong thời gian chấp hành chế tài phạt 7 ngày',
+            reason: 'Đang trong thời gian tạm khóa quyền đặt giữ 7 ngày',
             rejected_value: toIsoUtc(user.penalty_until),
           },
         ]
@@ -158,12 +178,12 @@ async function reserveOrder(customerId, body = {}) {
     const activeCount = await ordersRepository.countActivePendingOrders(conn, customerId);
     if (activeCount >= MAX_ACTIVE_PENDING_ORDERS) {
       throw unprocessable(
-        'Bạn đã có tối đa 02 đơn hàng đang chờ nhận (PENDING) còn hiệu lực. Vui lòng nhận hàng hoặc hủy đơn cũ trước khi đặt thêm (BR-01).',
+        'Bạn hiện đang có 2 đơn hàng chờ nhận còn hiệu lực. Vui lòng đến nhận hàng hoặc hủy bớt đơn cũ trước khi đặt thêm.',
         'MAX_PENDING_ORDERS_EXCEEDED',
         [
           {
             field: 'active_pending_count',
-            reason: 'Vượt quá hạn mức 2 đơn PENDING đồng thời',
+            reason: 'Đã đạt giới hạn tối đa 2 đơn chờ nhận cùng lúc',
             rejected_value: activeCount,
           },
         ]
@@ -244,16 +264,36 @@ async function reserveOrder(customerId, body = {}) {
       );
     }
 
+    const pricing = computeRescuePricing(product, dbNow.getTime());
+
+    if (pricing.is_free_rescue && quantity > 2) {
+      throw badRequest(
+        'Suất giải cứu 0đ cộng đồng giới hạn tối đa 2 phần mỗi đơn để chia sẻ cơ hội cho nhiều người hơn.',
+        ERROR_CODES.VALIDATION_ERROR,
+        [
+          {
+            field: 'quantity',
+            reason: 'Suất giải cứu 0đ chỉ cho phép đặt tối đa 2 phần mỗi đơn',
+            rejected_value: quantity,
+          },
+        ]
+      );
+    }
+
     const productExpiry = new Date(product.expiry_time);
-    const minSafeExpiry = addMinutes(dbNow, MIN_EXPIRY_MINUTES);
+    const minExpiryMinutes =
+      pricing.is_free_rescue || pricing.rescue_tier === 'LAST_CHANCE'
+        ? MIN_URGENT_EXPIRY_MINUTES
+        : MIN_EXPIRY_MINUTES;
+    const minSafeExpiry = addMinutes(dbNow, minExpiryMinutes);
     if (productExpiry < minSafeExpiry) {
       throw unprocessable(
-        'Sản phẩm còn dưới 90 phút trước hạn sử dụng, không thể đặt giữ theo quy định ATVSTP (BR-02).',
+        `Sản phẩm chỉ còn dưới ${minExpiryMinutes} phút trước hạn sử dụng nên tạm ngừng nhận đặt giữ để đảm bảo an toàn thực phẩm.`,
         'PRODUCT_NEAR_EXPIRY',
         [
           {
             field: 'expiry_time',
-            reason: 'Hạn sử dụng nhỏ hơn 90 phút so với hiện tại',
+            reason: `Hạn sử dụng còn ít hơn ${minExpiryMinutes} phút so với hiện tại`,
             rejected_value: toIsoUtc(productExpiry),
           },
         ]
@@ -277,7 +317,7 @@ async function reserveOrder(customerId, body = {}) {
     const storeCutOffStr = String(store.cut_off_time);
     if (dbTimeStr >= storeCutOffStr) {
       throw unprocessable(
-        `Cửa hàng đã qua giờ chốt đơn (${storeCutOffStr}). Vui lòng quay lại vào ngày mai (BR-02).`,
+        `Cửa hàng đã qua giờ chốt đơn hôm nay (${storeCutOffStr.slice(0, 5)}). Hẹn gặp lại bạn vào ngày mai nhé.`,
         'PAST_CUTOFF_TIME',
         [
           {
@@ -312,13 +352,26 @@ async function reserveOrder(customerId, body = {}) {
       storeCloseDt.getTime()
     );
     const expiresAtDate = new Date(expiresAtMs);
+    if (expiresAtDate.getTime() <= dbNow.getTime()) {
+      throw unprocessable(
+        'Khung giờ nhận hàng hoặc thời gian đóng cửa của cửa hàng đã qua nên không thể tạo đơn giữ hàng.',
+        'PAST_CUTOFF_TIME',
+        [
+          {
+            field: 'expires_at',
+            reason: 'Thời điểm hết hạn đơn hàng không còn nằm trong tương lai',
+            rejected_value: toIsoUtc(expiresAtDate),
+          },
+        ]
+      );
+    }
 
     // 6. Atomic inventory & slot mutations (preserving BR-03 conservation invariant)
     await ordersRepository.reserveProductStock(conn, product.id, quantity);
     await ordersRepository.incrementSlotOrders(conn, slot.id);
 
     // 7. Insert order + sign deterministic HMAC-SHA256 QR token inside the same transaction
-    const unitPrice = Number(product.discount_price);
+    const unitPrice = pricing.effective_price;
     const totalAmount = Number((unitPrice * quantity).toFixed(2));
     const orderSavedKg = Number((Number(product.unit_weight_kg) * quantity).toFixed(2));
     const orderCode = generateOrderCode();
@@ -405,16 +458,10 @@ async function getOrderTicket(rawOrderId, currentUser) {
   }
 
   const now = new Date();
-  const { qr_token } = buildOrderQrTicket({
-    id: row.id,
-    order_code: row.order_code,
-    store_id: row.store_id,
-  });
-
   const order = formatHydratedOrder(row, now);
   return {
     order,
-    qr_token,
+    qr_token: order.order_status === 'PENDING' ? order.qr_token : null,
     server_time: now.toISOString(),
   };
 }
@@ -456,7 +503,14 @@ async function cancelOrder(rawOrderId, currentUser, body = {}) {
 
     if (order.order_status !== 'PENDING') {
       throw conflict(
-        `Đơn hàng ${order.order_code} hiện ở trạng thái '${order.order_status}' nên không thể hủy.`,
+        `Đơn hàng ${order.order_code} hiện ${formatOrderStatusVN(order.order_status)} nên không thể hủy.`,
+        ERROR_CODES.ORDER_ALREADY_PROCESSED
+      );
+    }
+
+    if (new Date(order.expires_at).getTime() <= dbNow.getTime()) {
+      throw conflict(
+        'Đơn hàng đã quá hạn nhận và không thể hủy.',
         ERROR_CODES.ORDER_ALREADY_PROCESSED
       );
     }

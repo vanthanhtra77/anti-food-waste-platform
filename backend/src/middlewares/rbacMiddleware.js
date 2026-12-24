@@ -1,5 +1,15 @@
 const { unauthorized, forbidden, ERROR_CODES } = require('../utils/problemDetails');
 
+const ROLE_LABELS_VN = {
+  CUSTOMER: 'Khách hàng',
+  MERCHANT: 'Cửa hàng đối tác',
+  ADMIN: 'Quản trị viên',
+};
+
+function formatRoleVN(role) {
+  return ROLE_LABELS_VN[role] || 'hiện tại';
+}
+
 /**
  * Role-Based Access Control guard middleware.
  * Returns RFC 7807 403 Forbidden if req.user.role is not in the allowed list.
@@ -12,7 +22,7 @@ function requireRole(...roles) {
   return (req, res, next) => {
     if (!req.user) {
       return next(
-        unauthorized('Bạn cần đăng nhập để truy cập tài nguyên này.', ERROR_CODES.UNAUTHORIZED)
+        unauthorized('Bạn cần đăng nhập để truy cập tính năng này.', ERROR_CODES.UNAUTHORIZED)
       );
     }
 
@@ -20,7 +30,7 @@ function requireRole(...roles) {
     if (!allowed.includes(userRole)) {
       return next(
         forbidden(
-          `Vai trò '${userRole}' không có quyền thực hiện thao tác này. Yêu cầu vai trò: ${allowed.join(', ')}.`,
+          `Tài khoản ${formatRoleVN(userRole)} không có quyền thực hiện thao tác này.`,
           ERROR_CODES.RBAC_ACCESS_DENIED
         )
       );

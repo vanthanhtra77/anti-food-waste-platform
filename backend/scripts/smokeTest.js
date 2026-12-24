@@ -109,10 +109,10 @@ async function main() {
     })
   );
 
-  // (5) GET /products/nearby (Haversine GPS discovery)
+  // (5) GET /products/nearby (Haversine GPS discovery — TP. Quy Nhơn)
   checks.push(
     await runCheck(5, 'GET /products/nearby (Haversine 5km discovery)', async () => {
-      const url = `${API_BASE_URL}/products/nearby?lat=10.7769&lng=106.7009&radius=5`;
+      const url = `${API_BASE_URL}/products/nearby?lat=13.7590&lng=109.2185&radius=5`;
       const res = await fetchWithTimeout(url);
       assert(res.status === 200, `Expected HTTP 200, got ${res.status}`);
       const body = await res.json();

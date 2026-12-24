@@ -6,8 +6,11 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  ExternalLink,
   Leaf,
+  MapPin,
   QrCode,
+  Recycle,
   RefreshCw,
   Store,
 } from 'lucide-react';
@@ -20,10 +23,10 @@ import StoreOrdersTab from '../components/merchant/StoreOrdersTab';
 import { formatCurrency, formatTimeHM, formatWeightKg, STORE_APPROVAL_META } from '../utils/format';
 
 const MERCHANT_TABS = [
-  { id: 'scanner', label: 'Quét QR Check-in (2 bước)', Icon: QrCode },
-  { id: 'inventory', label: 'Kho 4 Trạng thái & Recall', Icon: Boxes },
-  { id: 'slots', label: 'Khung giờ Pickup Slots', Icon: CalendarClock },
-  { id: 'orders', label: 'Đơn hàng Cửa hàng', Icon: ClipboardList },
+  { id: 'scanner', label: 'Quét QR giao nhận', Icon: QrCode },
+  { id: 'inventory', label: 'Kho hàng & Giải cứu 0đ', Icon: Boxes },
+  { id: 'slots', label: 'Khung giờ nhận hàng', Icon: CalendarClock },
+  { id: 'orders', label: 'Đơn hàng tại quầy', Icon: ClipboardList },
 ];
 
 export default function MerchantPosPage() {
@@ -80,7 +83,39 @@ export default function MerchantPosPage() {
   const totalSold = Number(stockSummary.total_sold_stock ?? 0);
   const totalExp = Number(stockSummary.total_expired_unsold_stock ?? 0);
 
+  const zeroWasteRate =
+    kpis.zero_waste_rate !== undefined && kpis.zero_waste_rate !== null
+      ? Number(kpis.zero_waste_rate)
+      : totalSold + totalExp > 0
+        ? Math.round((totalSold / (totalSold + totalExp)) * 1000) / 10
+        : 0;
+  const zeroWasteRateLabel = `${zeroWasteRate.toFixed(1).replace(/\.0$/, '')}%`;
+
+  const storeMapsUrl =
+    store?.latitude && store?.longitude
+      ? `https://www.google.com/maps/search/?api=1&query=${store.latitude},${store.longitude}`
+      : store?.address
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(store.address)}`
+        : null;
+
   const storeMeta = STORE_APPROVAL_META[store?.approval_status] || STORE_APPROVAL_META.APPROVED;
+
+  if (!dashboard && loading) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+        <div className="h-64 animate-pulse rounded-3xl bg-slate-900/90 p-6" />
+        <div className="flex gap-2">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-10 w-36 animate-pulse rounded-xl bg-slate-200" />
+          ))}
+        </div>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="h-80 animate-pulse rounded-3xl border border-slate-200 bg-white" />
+          <div className="h-80 animate-pulse rounded-3xl border border-slate-200 bg-white" />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
@@ -94,7 +129,7 @@ export default function MerchantPosPage() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-black tracking-tight">
-                  {store?.store_name || 'Cổng Thu ngân Merchant POS'}
+                  {store?.store_name || 'Cổng Thu ngân Đối tác Cửa hàng'}
                 </h1>
                 {store?.approval_status && (
                   <span
@@ -104,15 +139,31 @@ export default function MerchantPosPage() {
                   </span>
                 )}
               </div>
-              <p className="mt-0.5 text-xs text-slate-300">
-                {store?.address || 'Hệ thống quản lý quầy thanh lý thực phẩm cận hạn'}
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-300">
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                  <span>
+                    {store?.address || 'Hệ thống quản lý quầy giải cứu thực phẩm cận hạn Quy Nhơn'}
+                  </span>
+                </span>
+                {storeMapsUrl && (
+                  <a
+                    href={storeMapsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300 transition hover:bg-emerald-500/25"
+                  >
+                    <span>Google Maps</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
                 {store?.open_time && store?.close_time && (
-                  <span className="ml-2 text-emerald-300">
-                    · Giờ mở cửa: {formatTimeHM(store.open_time)}–{formatTimeHM(store.close_time)}{' '}
-                    (Cut-off {store.cut_off_minutes} phút)
+                  <span className="text-slate-400">
+                    · Mở cửa: {formatTimeHM(store.open_time)}–{formatTimeHM(store.close_time)}{' '}
+                    (ngừng nhận đơn trước đóng cửa {store.cut_off_minutes} phút)
                   </span>
                 )}
-              </p>
+              </div>
             </div>
           </div>
 
@@ -122,12 +173,12 @@ export default function MerchantPosPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-200 transition hover:bg-slate-700"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Đồng bộ POS</span>
+            <span>Làm mới dữ liệu quầy</span>
           </button>
         </div>
 
         {/* Top Live KPI Strip */}
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
             <div className="flex items-center justify-between text-xs text-slate-300">
               <span>Đơn đã bàn giao</span>
@@ -145,13 +196,13 @@ export default function MerchantPosPage() {
             </div>
             <div className="mt-2 text-2xl font-black tabular-nums text-amber-300">
               {pendingOrdersCount}{' '}
-              <span className="text-xs font-semibold text-slate-400">PENDING</span>
+              <span className="text-xs font-semibold text-slate-400">đơn chờ</span>
             </div>
           </div>
 
           <div className="rounded-2xl border border-white/10 bg-white/5 p-4">
             <div className="flex items-center justify-between text-xs text-slate-300">
-              <span>Doanh thu COD thu hồi</span>
+              <span>Doanh thu tiền mặt thu hồi</span>
               <Banknote className="h-4 w-4 text-sky-400" />
             </div>
             <div className="mt-2 text-2xl font-black tabular-nums text-white">
@@ -171,17 +222,33 @@ export default function MerchantPosPage() {
               ≈ {(totalSavedKg * 2.5).toFixed(2)} kg CO₂e giảm phát thải
             </div>
           </div>
+
+          <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4">
+            <div className="flex items-center justify-between text-xs text-emerald-200">
+              <span>Tỷ lệ giải cứu thành công</span>
+              <Recycle className="h-4 w-4 text-emerald-300" />
+            </div>
+            <div className="mt-2 text-2xl font-black tabular-nums text-emerald-300">
+              {zeroWasteRateLabel}
+            </div>
+            <div className="mt-0.5 text-[11px] text-emerald-200/80">
+              {totalSold} đã cứu · {totalExp} hết hạn
+            </div>
+          </div>
         </div>
 
-        {/* 4-State Stock Breakdown Strip (BR-03) */}
+        {/* 4-State Stock Breakdown Strip */}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/25 px-4 py-3 text-xs">
-          <span className="font-bold text-slate-300">Tổng quan Tồn kho 4 Trạng thái (BR-03):</span>
-          <div className="flex flex-wrap items-center gap-4 font-mono">
-            <span className="text-emerald-300 font-bold">Available: {totalAvail}</span>
-            <span className="text-amber-300 font-bold">Reserved: {totalRes}</span>
-            <span className="text-sky-300 font-bold">Sold: {totalSold}</span>
-            <span className="text-rose-300 font-bold">Expired/Recalled: {totalExp}</span>
-            <span className="text-white font-black">Total Initial: {totalInit}</span>
+          <span className="font-bold text-slate-300">Tổng quan phân bổ tồn kho:</span>
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="font-bold text-emerald-300">
+              Đang mở bán <span className="text-[10px] font-normal text-slate-400">(khả dụng)</span>
+              : {totalAvail}
+            </span>
+            <span className="font-bold text-amber-300">Khách đang giữ: {totalRes}</span>
+            <span className="font-bold text-sky-300">Đã bàn giao: {totalSold}</span>
+            <span className="font-bold text-rose-300">Hết hạn / Thu hồi: {totalExp}</span>
+            <span className="font-black text-white">Tổng mở bán: {totalInit}</span>
           </div>
         </div>
       </section>

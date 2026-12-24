@@ -144,15 +144,22 @@ async function lockOrderById(conn, orderId) {
   return rows[0] || null;
 }
 
-async function completeOrderHandover(conn, orderId, orderSavedKg) {
+async function findPickupSlotById(conn, slotId) {
+  const [rows] = await conn.query(
+    'SELECT id, store_id, slot_date, slot_start, slot_end FROM pickup_slots WHERE id = ? LIMIT 1',
+    [slotId]
+  );
+  return rows[0] || null;
+}
+
+async function completeOrderHandover(conn, orderId) {
   await conn.query(
     `UPDATE orders
      SET order_status = 'COMPLETED',
          payment_status = 'PAID_AT_STORE',
-         completed_at = NOW(),
-         order_saved_kg = ?
+         completed_at = NOW()
      WHERE id = ?`,
-    [orderSavedKg, orderId]
+    [orderId]
   );
 }
 
@@ -174,6 +181,7 @@ module.exports = {
   findOrderProductId,
   lockProductById,
   lockOrderById,
+  findPickupSlotById,
   completeOrderHandover,
   transferReservedToSold,
 };

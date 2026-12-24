@@ -112,12 +112,12 @@ async function createReview(customerId, payload = {}) {
 
     if (order.order_status !== 'COMPLETED') {
       throw unprocessable(
-        'Chỉ có thể đánh giá các đơn hàng đã hoàn tất bàn giao (COMPLETED).',
+        'Bạn chỉ có thể đánh giá sau khi đã nhận hàng và hoàn tất đơn.',
         'ORDER_NOT_COMPLETED',
         [
           {
             field: 'order_status',
-            reason: 'Đơn hàng chưa hoàn tất (COMPLETED)',
+            reason: 'Đơn hàng chưa hoàn tất bàn giao',
             rejected_value: order.order_status,
           },
         ]

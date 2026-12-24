@@ -10,6 +10,7 @@ COPY --chown=node:node scripts ./scripts
 
 ENV NODE_ENV=production
 ENV PORT=4000
+ENV TZ=Asia/Ho_Chi_Minh
 
 USER node
 

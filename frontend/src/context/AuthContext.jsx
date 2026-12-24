@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { getAccessToken, setAccessToken, setOnUnauthorized } from '../api/client';
 import { authApi } from '../api/endpoints';
 
@@ -22,8 +22,11 @@ export function AuthProvider({ children }) {
       const profile = await authApi.getMe();
       setUser(profile);
       return profile;
-    } catch {
-      clearSession();
+    } catch (err) {
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        clearSession();
+      }
       return null;
     }
   }, [clearSession]);
@@ -41,8 +44,11 @@ export function AuthProvider({ children }) {
         try {
           const profile = await authApi.getMe();
           if (active) setUser(profile);
-        } catch {
-          if (active) clearSession();
+        } catch (err) {
+          const status = err?.response?.status;
+          if (active && (status === 401 || status === 403)) {
+            clearSession();
+          }
         }
       }
       if (active) setLoading(false);
@@ -96,21 +102,20 @@ export function AuthProvider({ children }) {
     }
   }, [clearSession]);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        loading,
-        isAuthenticated: Boolean(user),
-        login,
-        register,
-        logout,
-        refreshProfile,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({
+      user,
+      loading,
+      isAuthenticated: Boolean(user),
+      login,
+      register,
+      logout,
+      refreshProfile,
+    }),
+    [user, loading, login, register, logout, refreshProfile]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

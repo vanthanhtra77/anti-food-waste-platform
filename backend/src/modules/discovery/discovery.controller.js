@@ -10,6 +10,16 @@ async function getNearbyProducts(req, res, next) {
   }
 }
 
+async function getImpactSummary(req, res, next) {
+  try {
+    const result = await discoveryService.getImpactSummary();
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function getProductDetail(req, res, next) {
   try {
     const result = await discoveryService.getProductDetail(req.params.id);
@@ -22,5 +32,6 @@ async function getProductDetail(req, res, next) {
 
 module.exports = {
   getNearbyProducts,
+  getImpactSummary,
   getProductDetail,
 };

@@ -9,14 +9,17 @@ import {
   parseDateMs,
   getRemainingSeconds,
   formatCountdown,
+  formatShortDuration,
   formatCurrency,
   formatWeightKg,
   formatDistance,
   formatTimeHM,
   formatDateTimeVN,
   toLocalDateTimeInputValue,
+  formatRoleLabel,
   getExpiryUrgency,
   evaluateCancellationPenalty,
+  computeLiveRescuePricing,
   getProductImage,
   ORDER_STATUS_META,
   STORE_APPROVAL_META,
@@ -142,8 +145,8 @@ describe('Unit Tests — frontend/src/utils/format.js', () => {
     assert.equal(formatCountdown(0), '00:00:00');
     assert.equal(formatCountdown(3661), '01:01:01');
     assert.equal(formatCountdown(86399), '23:59:59');
-    assert.equal(formatCountdown(86400), '1d 00:00:00');
-    assert.equal(formatCountdown(90061), '1d 01:01:01');
+    assert.equal(formatCountdown(86400), '1 ngày 00:00:00');
+    assert.equal(formatCountdown(90061), '1 ngày 01:01:01');
   });
 
   it('TC-UT-24: Đánh giá mức khẩn cấp hạn sử dụng (getExpiryUrgency) tại các biên 0s, 90p và 3h', () => {
@@ -158,6 +161,7 @@ describe('Unit Tests — frontend/src/utils/format.js', () => {
 
   it('TC-UT-25: Định dạng ngày giờ hiển thị, fallback ảnh sản phẩm và metadata trạng thái', () => {
     assert.equal(formatTimeHM(''), '--:--');
+    assert.equal(formatTimeHM('invalid-date'), '--:--');
     assert.equal(formatTimeHM('18:30:00'), '18:30');
     assert.equal(formatTimeHM('07:05'), '07:05');
 
@@ -183,5 +187,115 @@ describe('Unit Tests — frontend/src/utils/format.js', () => {
       ORDER_STATUS_META.PENDING && ORDER_STATUS_META.CANCELLED_LATE && ORDER_STATUS_META.EXPIRED
     );
     assert.ok(STORE_APPROVAL_META.APPROVED && STORE_APPROVAL_META.PENDING_APPROVAL);
+  });
+
+  it('TC-UT-26: Định dạng vai trò tiếng Việt và thời lượng giảm giá động (formatRoleLabel, formatShortDuration)', () => {
+    assert.equal(formatRoleLabel('CUSTOMER'), 'Khách hàng');
+    assert.equal(formatRoleLabel('MERCHANT'), 'Đối tác cửa hàng');
+    assert.equal(formatRoleLabel('ADMIN'), 'Quản trị viên');
+    assert.equal(formatRoleLabel('UNKNOWN'), 'Thành viên');
+
+    assert.equal(formatShortDuration(0), 'vài giây');
+    assert.equal(formatShortDuration(1800), '30 phút');
+    assert.equal(formatShortDuration(3600), '1 giờ');
+    assert.equal(formatShortDuration(4500), '1 giờ 15 phút');
+  });
+
+  it('TC-UT-27: Khớp ảnh minh họa bỏ dấu tiếng Việt & word boundary (BUG-18)', () => {
+    const appleImg = getProductImage({
+      name: 'Combo Táo Envy New Zealand Cận Hạn (Túi 1kg)',
+      category_name: 'Trái cây & Rau củ',
+    });
+    assert.ok(appleImg.includes('1610832958506'), 'Combo Táo Envy phải khớp ảnh trái cây');
+    assert.ok(!appleImg.includes('1598515214211'), 'Không được khớp nhầm ảnh ức gà nướng');
+
+    const veganImg = getProductImage({
+      name: 'Hộp Thực Phẩm Vegan Organic',
+      category_name: 'Đồ ăn chay',
+    });
+    assert.ok(
+      !veganImg.includes('1598515214211'),
+      'Từ "vegan"/"organic" không được khớp nhầm từ khóa "gà"'
+    );
+
+    const chickenImg = getProductImage({
+      name: 'Cơm Gà Teriyaki Nướng',
+      category_name: 'Cơm hộp',
+    });
+    assert.ok(chickenImg.includes('1598515214211'), 'Cơm Gà phải khớp ảnh cơm gà');
+  });
+
+  it('TC-UT-28: Tính giá giải cứu động thời gian thực (computeLiveRescuePricing - BUG-16)', () => {
+    const nowMs = Date.parse('2026-04-05T12:00:00.000Z');
+    const makeProduct = (overrides = {}) => ({
+      original_price: 50000,
+      discount_price: 20000,
+      auto_markdown_enabled: true,
+      allow_free_rescue: false,
+      expiry_time: new Date(nowMs + 240 * 60000).toISOString(),
+      ...overrides,
+    });
+
+    // > 180m: STANDARD with countdown to 180m threshold
+    const standard = computeLiveRescuePricing(makeProduct(), nowMs);
+    assert.equal(standard.rescue_tier, 'STANDARD');
+    assert.equal(standard.effective_price, 20000);
+    assert.equal(standard.extra_markdown_percent, 0);
+    assert.equal(standard.next_markdown_in_seconds, 60 * 60);
+    assert.equal(standard.next_markdown_price, 16000);
+
+    // 120m (90..180m): URGENT_MARKDOWN (-20%) with countdown to 90m threshold
+    const urgent = computeLiveRescuePricing(
+      makeProduct({ expiry_time: new Date(nowMs + 120 * 60000).toISOString() }),
+      nowMs
+    );
+    assert.equal(urgent.rescue_tier, 'URGENT_MARKDOWN');
+    assert.equal(urgent.effective_price, 16000);
+    assert.equal(urgent.extra_markdown_percent, 20);
+    assert.equal(urgent.next_markdown_in_seconds, 30 * 60);
+    assert.equal(urgent.next_markdown_price, 12000);
+
+    // 60m (<= 90m, allow_free_rescue=false): LAST_CHANCE (-40%)
+    const lastChance = computeLiveRescuePricing(
+      makeProduct({ expiry_time: new Date(nowMs + 60 * 60000).toISOString() }),
+      nowMs
+    );
+    assert.equal(lastChance.rescue_tier, 'LAST_CHANCE');
+    assert.equal(lastChance.effective_price, 12000);
+    assert.equal(lastChance.extra_markdown_percent, 40);
+    assert.equal(lastChance.next_markdown_in_seconds, null);
+
+    // 60m (<= 90m, allow_free_rescue=true, even if auto_markdown_enabled=false): FREE_RESCUE
+    const autoFree = computeLiveRescuePricing(
+      makeProduct({
+        auto_markdown_enabled: false,
+        allow_free_rescue: true,
+        expiry_time: new Date(nowMs + 60 * 60000).toISOString(),
+      }),
+      nowMs
+    );
+    assert.equal(autoFree.rescue_tier, 'FREE_RESCUE');
+    assert.equal(autoFree.is_free_rescue, true);
+    assert.equal(autoFree.effective_price, 0);
+    assert.equal(autoFree.max_quantity_per_order, 2);
+
+    // Low discount_price=1900 must never round UP above baseDiscountPrice
+    const lowPrice = computeLiveRescuePricing(
+      makeProduct({
+        original_price: 2500,
+        discount_price: 1900,
+        expiry_time: new Date(nowMs + 120 * 60000).toISOString(),
+      }),
+      nowMs
+    );
+    assert.ok(lowPrice.effective_price <= 1900, 'Giá giảm động không bao giờ vượt discount_price');
+    assert.equal(lowPrice.effective_price, 1000);
+
+    // Expired product: remaining_seconds === 0
+    const expired = computeLiveRescuePricing(
+      makeProduct({ expiry_time: new Date(nowMs - 5000).toISOString() }),
+      nowMs
+    );
+    assert.equal(expired.remaining_seconds, 0);
   });
 });

@@ -14,9 +14,18 @@ const {
 const { errorHandler, notFoundHandler } = require('../../src/middlewares/errorHandler');
 const { requireRole } = require('../../src/middlewares/rbacMiddleware');
 const serverTimeMiddleware = require('../../src/middlewares/serverTimeMiddleware');
+const { createRateLimiter } = require('../../src/middlewares/rateLimitMiddleware');
+const {
+  createIdempotencyMiddleware,
+  clearIdempotencyStore,
+} = require('../../src/middlewares/idempotencyMiddleware');
+const { parseBoolean } = require('../../src/utils/parseBoolean');
+const { parseExpiresInSeconds } = require('../../src/modules/auth/auth.service');
+const { startWorker, stopWorker, getWorkerStatus } = require('../../src/worker/expirationWorker');
 
 function createMockRes() {
   const headers = {};
+  const listeners = {};
   const res = {
     headersSent: false,
     statusCode: 200,
@@ -29,6 +38,16 @@ function createMockRes() {
     setHeader(key, value) {
       headers[key] = value;
       return this;
+    },
+    getHeader(key) {
+      return headers[key];
+    },
+    on(event, fn) {
+      listeners[event] = fn;
+      return this;
+    },
+    emit(event) {
+      if (listeners[event]) listeners[event]();
     },
     json(payload) {
       this.body = payload;
@@ -203,5 +222,208 @@ describe('Unit Tests — problemDetails, errorHandler, rbacMiddleware & serverTi
     expect(Number(res.headers['X-Server-Timestamp'])).toBe(
       Date.parse(res.headers['X-Server-Time'])
     );
+  });
+
+  test('TC-UT-20: parseBoolean xử lý chính xác boolean/0/1/chuỗi và từ chối chuỗi sai', () => {
+    expect(parseBoolean(undefined, true, 'flag')).toBe(true);
+    expect(parseBoolean(null, false, 'flag')).toBe(false);
+    expect(parseBoolean('', true, 'flag')).toBe(true);
+    expect(parseBoolean(true, false, 'flag')).toBe(true);
+    expect(parseBoolean(false, true, 'flag')).toBe(false);
+    expect(parseBoolean(1, false, 'flag')).toBe(true);
+    expect(parseBoolean(0, true, 'flag')).toBe(false);
+    expect(parseBoolean('true', false, 'flag')).toBe(true);
+    expect(parseBoolean(' TRUE ', false, 'flag')).toBe(true);
+    expect(parseBoolean('false', true, 'flag')).toBe(false);
+    expect(parseBoolean('FALSE', true, 'flag')).toBe(false);
+    expect(parseBoolean('1', false, 'flag')).toBe(true);
+    expect(parseBoolean('0', true, 'flag')).toBe(false);
+
+    expect(() => parseBoolean('yes', false, 'auto_markdown_enabled')).toThrow(AppError);
+    expect(() => parseBoolean(2, false)).toThrow(AppError);
+  });
+
+  test('TC-UT-21: errorHandler xử lý ER_ROW_IS_REFERENCED_2, ER_NO_REFERENCED_ROW_2, ER_LOCK_DEADLOCK và headersSent', () => {
+    const refDelRes = createMockRes();
+    errorHandler(
+      { code: 'ER_ROW_IS_REFERENCED_2' },
+      { originalUrl: '/api/v1/admin/categories/1' },
+      refDelRes,
+      jest.fn()
+    );
+    expect(refDelRes.statusCode).toBe(409);
+    expect(refDelRes.body.code).toBe(ERROR_CODES.CONSTRAINT_VIOLATION);
+    expect(refDelRes.body.detail).toContain('liên kết');
+
+    const noRefRes = createMockRes();
+    errorHandler(
+      { code: 'ER_NO_REFERENCED_ROW_2' },
+      { originalUrl: '/api/v1/products' },
+      noRefRes,
+      jest.fn()
+    );
+    expect(noRefRes.statusCode).toBe(400);
+    expect(noRefRes.body.code).toBe(ERROR_CODES.VALIDATION_ERROR);
+    expect(noRefRes.body.detail).not.toContain('Khóa tham chiếu');
+
+    const deadlockRes = createMockRes();
+    errorHandler(
+      { code: 'ER_LOCK_DEADLOCK' },
+      { originalUrl: '/api/v1/orders/reserve' },
+      deadlockRes,
+      jest.fn()
+    );
+    expect(deadlockRes.statusCode).toBe(409);
+    expect(deadlockRes.body.code).toBe(ERROR_CODES.SERVICE_UNAVAILABLE);
+
+    // headersSent delegates directly to next(err)
+    const sentRes = createMockRes();
+    sentRes.headersSent = true;
+    const sentNext = jest.fn();
+    const rawErr = new Error('late');
+    errorHandler(rawErr, { originalUrl: '/api/v1/test' }, sentRes, sentNext);
+    expect(sentNext).toHaveBeenCalledWith(rawErr);
+  });
+
+  test('TC-UT-22: rateLimitMiddleware kích hoạt 429 RATE_LIMIT_EXCEEDED và hỗ trợ reset/bypass', () => {
+    // Bypassed in test mode when enforceInTest is false
+    const bypassLimiter = createRateLimiter({ maxRequests: 1, windowMs: 1000 });
+    const bypassNext = jest.fn();
+    bypassLimiter({ headers: {}, ip: '1.2.3.4' }, createMockRes(), bypassNext);
+    bypassLimiter({ headers: {}, ip: '1.2.3.4' }, createMockRes(), bypassNext);
+    expect(bypassNext).toHaveBeenCalledTimes(2);
+    expect(bypassNext.mock.calls[1][0]).toBeUndefined();
+
+    // Enforced limiter -> 2 allowed, 3rd returns 429 RATE_LIMIT_EXCEEDED
+    const limiter = createRateLimiter({
+      maxRequests: 2,
+      windowMs: 5000,
+      keyPrefix: 'unit_rl',
+      enforceInTest: true,
+    });
+    const req = { headers: {}, user: { id: 99 }, ip: '10.0.0.1' };
+
+    const next1 = jest.fn();
+    const res1 = createMockRes();
+    limiter(req, res1, next1);
+    expect(next1).toHaveBeenCalledWith();
+    expect(res1.headers['X-RateLimit-Remaining']).toBe('1');
+
+    const next2 = jest.fn();
+    const res2 = createMockRes();
+    limiter(req, res2, next2);
+    expect(next2).toHaveBeenCalledWith();
+    expect(res2.headers['X-RateLimit-Remaining']).toBe('0');
+
+    const next3 = jest.fn();
+    const res3 = createMockRes();
+    limiter(req, res3, next3);
+    const err429 = next3.mock.calls[0][0];
+    expect(err429).toBeInstanceOf(AppError);
+    expect(err429.status).toBe(429);
+    expect(err429.code).toBe(ERROR_CODES.RATE_LIMIT_EXCEEDED);
+    expect(Number(res3.headers['Retry-After'])).toBeGreaterThanOrEqual(1);
+
+    // After reset, requests pass again
+    limiter.reset();
+    const next4 = jest.fn();
+    limiter(req, createMockRes(), next4);
+    expect(next4).toHaveBeenCalledWith();
+  });
+
+  test('TC-UT-23: idempotencyMiddleware phát hiện sai payload (409), IN_FLIGHT (409), replay và LRU eviction', () => {
+    clearIdempotencyStore();
+    const mw = createIdempotencyMiddleware({ ttlMs: 5000, maxEntries: 2 });
+
+    // Non-POST or missing key bypasses
+    const getNext = jest.fn();
+    mw({ method: 'GET', headers: { 'idempotency-key': 'k0' } }, createMockRes(), getNext);
+    expect(getNext).toHaveBeenCalledWith();
+
+    const noKeyNext = jest.fn();
+    mw({ method: 'POST', headers: {} }, createMockRes(), noKeyNext);
+    expect(noKeyNext).toHaveBeenCalledWith();
+
+    // First POST enters IN_FLIGHT
+    const req1 = {
+      method: 'POST',
+      headers: { 'idempotency-key': 'k1' },
+      user: { id: 7 },
+      baseUrl: '/api/v1/orders',
+      path: '/reserve',
+      body: { product_id: 1, quantity: 1 },
+    };
+    const res1 = createMockRes();
+    const next1 = jest.fn();
+    mw(req1, res1, next1);
+    expect(next1).toHaveBeenCalledWith();
+
+    // Concurrent same key & same payload while IN_FLIGHT -> 409 IDEMPOTENCY_CONFLICT
+    const nextInFlight = jest.fn();
+    mw({ ...req1 }, createMockRes(), nextInFlight);
+    expect(nextInFlight.mock.calls[0][0].status).toBe(409);
+    expect(nextInFlight.mock.calls[0][0].code).toBe(ERROR_CODES.IDEMPOTENCY_CONFLICT);
+
+    // Complete first request with 201
+    res1.status(201).json({ order_id: 101 });
+
+    // Replay with SAME key + SAME payload -> cached 201 with X-Idempotency-Replayed
+    const replayRes = createMockRes();
+    mw({ ...req1 }, replayRes, jest.fn());
+    expect(replayRes.statusCode).toBe(201);
+    expect(replayRes.headers['X-Idempotency-Replayed']).toBe('true');
+    expect(replayRes.body).toEqual({ order_id: 101 });
+
+    // Replay with SAME key + DIFFERENT payload -> 409 IDEMPOTENCY_CONFLICT
+    const mismatchNext = jest.fn();
+    mw({ ...req1, body: { product_id: 1, quantity: 3 } }, createMockRes(), mismatchNext);
+    expect(mismatchNext.mock.calls[0][0].status).toBe(409);
+    expect(mismatchNext.mock.calls[0][0].code).toBe(ERROR_CODES.IDEMPOTENCY_CONFLICT);
+
+    // 500 error does not stay cached
+    const req500 = { ...req1, headers: { 'idempotency-key': 'k500' } };
+    const res500 = createMockRes();
+    mw(req500, res500, jest.fn());
+    res500.status(500).json({ error: true });
+
+    // Unsettled close cleans up IN_FLIGHT
+    const reqClose = { ...req1, headers: { 'idempotency-key': 'kclose' } };
+    const resClose = createMockRes();
+    mw(reqClose, resClose, jest.fn());
+    resClose.emit('close');
+
+    // Fill past maxEntries=2 to verify LRU eviction of oldest key ('k1')
+    const res2 = createMockRes();
+    mw({ ...req1, headers: { 'idempotency-key': 'k2' } }, res2, jest.fn());
+    res2.status(201).json({ order_id: 102 });
+
+    const res3 = createMockRes();
+    mw({ ...req1, headers: { 'idempotency-key': 'k3' } }, res3, jest.fn());
+    res3.status(201).json({ order_id: 103 });
+
+    // k1 was evicted so a new call with k1 goes through next() instead of replaying
+    const nextAfterEvict = jest.fn();
+    mw({ ...req1 }, createMockRes(), nextAfterEvict);
+    expect(nextAfterEvict).toHaveBeenCalledWith();
+    clearIdempotencyStore();
+  });
+
+  test('TC-UT-24: parseExpiresInSeconds và expirationWorker start/stop lifecycle', () => {
+    expect(parseExpiresInSeconds('15m', 900)).toBe(900);
+    expect(parseExpiresInSeconds('2h', 900)).toBe(7200);
+    expect(parseExpiresInSeconds('7d', 900)).toBe(604800);
+    expect(parseExpiresInSeconds('45s', 900)).toBe(45);
+    expect(parseExpiresInSeconds('120', 900)).toBe(120);
+    expect(parseExpiresInSeconds(300, 900)).toBe(300);
+    expect(parseExpiresInSeconds('invalid', 900)).toBe(900);
+    expect(parseExpiresInSeconds(null, 900)).toBe(900);
+
+    const started = startWorker();
+    expect(getWorkerStatus().scheduled).toBe(true);
+    // Calling startWorker again is idempotent
+    const startedAgain = startWorker();
+    expect(startedAgain.task).toBe(started.task);
+    stopWorker();
+    expect(getWorkerStatus().scheduled).toBe(false);
   });
 });

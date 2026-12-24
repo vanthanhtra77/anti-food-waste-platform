@@ -33,7 +33,9 @@ async function findNearbyProducts({
     's.longitude BETWEEN ? AND ?',
     "p.status = 'ACTIVE'",
     'p.available_stock > 0',
-    includeSoon ? 'p.expiry_time > NOW()' : 'p.expiry_time >= DATE_ADD(NOW(), INTERVAL 90 MINUTE)',
+    includeSoon
+      ? 'p.expiry_time > NOW()'
+      : '(((p.discount_price = 0 OR p.allow_free_rescue = TRUE OR p.auto_markdown_enabled = TRUE) AND p.expiry_time >= DATE_ADD(NOW(), INTERVAL 20 MINUTE)) OR p.expiry_time >= DATE_ADD(NOW(), INTERVAL 90 MINUTE))',
     'CURRENT_TIME() < SUBTIME(s.close_time, SEC_TO_TIME(s.cut_off_minutes * 60))',
   ];
 
@@ -60,6 +62,8 @@ async function findNearbyProducts({
       p.name,
       p.original_price,
       p.discount_price,
+      p.auto_markdown_enabled,
+      p.allow_free_rescue,
       p.unit_weight_kg,
       p.allergen_info,
       p.storage_condition,
@@ -132,6 +136,8 @@ async function findProductById(productId) {
       p.name,
       p.original_price,
       p.discount_price,
+      p.auto_markdown_enabled,
+      p.allow_free_rescue,
       p.unit_weight_kg,
       p.allergen_info,
       p.storage_condition,
@@ -225,9 +231,108 @@ async function findStoreReviewSummary(storeId) {
   };
 }
 
+/**
+ * Fetch store zero-waste stock totals (sold_stock, expired_unsold_stock) by store IDs.
+ */
+async function findStoreStockStatsByStoreIds(storeIds) {
+  if (!Array.isArray(storeIds) || storeIds.length === 0) {
+    return [];
+  }
+  const placeholders = storeIds.map(() => '?').join(', ');
+  const sql = `
+    SELECT
+      store_id,
+      COALESCE(SUM(sold_stock), 0) AS total_sold_stock,
+      COALESCE(SUM(expired_unsold_stock), 0) AS total_expired_unsold_stock
+    FROM products
+    WHERE store_id IN (${placeholders})
+    GROUP BY store_id
+  `;
+  return query(sql, storeIds);
+}
+
+/**
+ * Query top N nearest APPROVED stores regardless of radius for fallback guidance.
+ */
+async function findNearestApprovedStores(lat, lng, limit = 3) {
+  const haversineExpr = haversineSqlExpression('s.latitude', 's.longitude');
+  const haversineParams = haversineSqlParams(lat, lng);
+  const sql = `
+    SELECT
+      s.id AS store_id,
+      s.store_name,
+      s.address,
+      s.latitude,
+      s.longitude,
+      ${haversineExpr} AS distance_km,
+      COUNT(p.id) AS active_product_count
+    FROM stores s
+    LEFT JOIN products p
+      ON p.store_id = s.id
+     AND p.status = 'ACTIVE'
+     AND p.available_stock > 0
+     AND p.expiry_time > NOW()
+    WHERE s.approval_status = 'APPROVED'
+    GROUP BY s.id, s.store_name, s.address, s.latitude, s.longitude
+    ORDER BY distance_km ASC, s.id ASC
+    LIMIT ?
+  `;
+  return query(sql, [...haversineParams, limit]);
+}
+
+/**
+ * Fetch community food-rescue impact summary aggregates across TP. Quy Nhon.
+ */
+async function findImpactSummaryData() {
+  const [orderStatsRows, stockStatsRows, activeProducts] = await Promise.all([
+    query(
+      `SELECT
+         COUNT(*) AS total_completed_orders,
+         COALESCE(SUM(order_saved_kg), 0) AS total_saved_kg,
+         COALESCE(SUM(quantity), 0) AS total_meals_saved,
+         COALESCE(SUM(CASE WHEN total_amount = 0 THEN 1 ELSE 0 END), 0) AS total_free_rescue_orders
+       FROM orders
+       WHERE order_status = 'COMPLETED'`
+    ),
+    query(
+      `SELECT
+         COALESCE(SUM(sold_stock), 0) AS total_sold_stock,
+         COALESCE(SUM(expired_unsold_stock), 0) AS total_expired_unsold_stock
+       FROM products`
+    ),
+    query(
+      `SELECT
+         p.original_price,
+         p.discount_price,
+         p.auto_markdown_enabled,
+         p.allow_free_rescue,
+         p.expiry_time
+       FROM products p
+       INNER JOIN stores s ON p.store_id = s.id
+       WHERE s.approval_status = 'APPROVED'
+         AND p.status = 'ACTIVE'
+         AND p.available_stock > 0
+         AND CURRENT_TIME() < SUBTIME(s.close_time, SEC_TO_TIME(s.cut_off_minutes * 60))
+         AND (
+           ((p.discount_price = 0 OR p.allow_free_rescue = TRUE OR p.auto_markdown_enabled = TRUE) AND p.expiry_time >= DATE_ADD(NOW(), INTERVAL 20 MINUTE))
+           OR p.expiry_time >= DATE_ADD(NOW(), INTERVAL 90 MINUTE)
+         )`
+    ),
+  ]);
+
+  return {
+    orderStats: orderStatsRows[0] || {},
+    stockStats: stockStatsRows[0] || {},
+    activeProducts,
+  };
+}
+
 module.exports = {
   findNearbyProducts,
   findValidPickupSlotsByStoreIds,
+  findStoreStockStatsByStoreIds,
+  findNearestApprovedStores,
+  findImpactSummaryData,
   findProductById,
   findValidPickupSlotsForProduct,
   findStoreReviewSummary,

@@ -36,6 +36,15 @@ async function updateProduct(req, res, next) {
   }
 }
 
+async function convertProductToFree(req, res, next) {
+  try {
+    const result = await merchantService.convertProductToFree(req.user.id, req.params.id);
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function recallProduct(req, res, next) {
   try {
     const result = await merchantService.recallProduct(req.user.id, req.params.id, req.body || {});
@@ -77,6 +86,7 @@ module.exports = {
   listProducts,
   createProduct,
   updateProduct,
+  convertProductToFree,
   recallProduct,
   listSlots,
   createSlot,

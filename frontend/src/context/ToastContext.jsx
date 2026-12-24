@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import { extractApiError } from '../api/client';
 
@@ -8,17 +16,49 @@ let nextId = 1;
 
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
+  const timersRef = useRef(new Map());
 
   const dismiss = useCallback((id) => {
+    const timerId = timersRef.current.get(id);
+    if (timerId !== undefined) {
+      clearTimeout(timerId);
+      timersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((timerId) => clearTimeout(timerId));
+      timers.clear();
+    };
+  }, []);
+
   const push = useCallback(
-    ({ type = 'info', title, message, code = null, duration = 5000 }) => {
+    ({ type = 'info', title, message, hint = null, duration = 5000 }) => {
       const id = nextId++;
-      setToasts((prev) => [...prev.slice(-3), { id, type, title, message, code }]);
+      setToasts((prev) => {
+        const next = [...prev, { id, type, title, message, hint }];
+        if (next.length > 4) {
+          const dropped = next.slice(0, next.length - 4);
+          dropped.forEach((item) => {
+            const tId = timersRef.current.get(item.id);
+            if (tId !== undefined) {
+              clearTimeout(tId);
+              timersRef.current.delete(item.id);
+            }
+          });
+          return next.slice(-4);
+        }
+        return next;
+      });
       if (duration > 0) {
-        setTimeout(() => dismiss(id), duration);
+        const timerId = setTimeout(() => {
+          timersRef.current.delete(id);
+          dismiss(id);
+        }, duration);
+        timersRef.current.set(id, timerId);
       }
       return id;
     },
@@ -48,21 +88,26 @@ export function ToastProvider({ children }) {
       const parsed = extractApiError(errOrMsg);
       return push({
         type: 'error',
-        title: parsed.status ? `Lỗi ${parsed.status}` : title,
+        title: parsed.friendlyTitle || title,
         message: parsed.detail,
-        code: parsed.code,
+        hint: parsed.actionHint || null,
         duration: 7000,
       });
     },
     [push]
   );
 
+  const value = useMemo(
+    () => ({ push, success, info, warning, error, dismiss }),
+    [push, success, info, warning, error, dismiss]
+  );
+
   return (
-    <ToastContext.Provider value={{ push, success, info, warning, error, dismiss }}>
+    <ToastContext.Provider value={value}>
       {children}
       <div
         aria-live="polite"
-        className="fixed bottom-4 right-4 z-[100] flex w-full max-w-md flex-col gap-2.5 px-4 sm:px-0 pointer-events-none"
+        className="fixed top-20 right-4 z-[100] flex w-full max-w-md flex-col gap-2.5 px-4 sm:px-0 pointer-events-none"
       >
         {toasts.map((t) => {
           const styles = {
@@ -93,15 +138,9 @@ export function ToastProvider({ children }) {
             >
               <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${iconColor}`} />
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-bold text-slate-900">{t.title}</p>
-                  {t.code && (
-                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
-                      {t.code}
-                    </span>
-                  )}
-                </div>
+                <p className="text-sm font-bold text-slate-900">{t.title}</p>
                 <p className="mt-0.5 text-xs leading-relaxed text-slate-600">{t.message}</p>
+                {t.hint && <p className="mt-1 text-[11px] font-medium text-slate-500">{t.hint}</p>}
               </div>
               <button
                 type="button"

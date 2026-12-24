@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   ExternalLink,
+  Gift,
   Leaf,
   MapPin,
   ShieldCheck,
@@ -28,43 +31,87 @@ export default function QrTicketModal({ ticket, onClose, onRequestCancel }) {
   const { nowMs } = useServerClock();
   const toast = useToast();
   const [copied, setCopied] = useState(false);
+  const [showBackupCode, setShowBackupCode] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const order = ticket?.order || ticket;
   const qrToken = ticket?.qr_token || order?.qr_token || '';
   const remaining = getRemainingSeconds(order?.expires_at, nowMs);
   const statusMeta = ORDER_STATUS_META[order?.order_status] || ORDER_STATUS_META.PENDING;
+  const isFreeRescue = Boolean(order?.is_free_rescue || Number(order?.total_amount ?? 0) === 0);
 
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-    order?.store_address || `${order?.store_latitude},${order?.store_longitude}`
-  )}`;
+  const hasValidCoords =
+    order?.store_latitude !== null &&
+    order?.store_latitude !== undefined &&
+    order?.store_longitude !== null &&
+    order?.store_longitude !== undefined &&
+    Number.isFinite(Number(order.store_latitude)) &&
+    Number.isFinite(Number(order.store_longitude)) &&
+    Number(order.store_latitude) !== 0 &&
+    Number(order.store_longitude) !== 0;
+  const lat = Number(order?.store_latitude);
+  const lng = Number(order?.store_longitude);
+
+  const mapsUrl = hasValidCoords
+    ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+        order?.store_address || order?.store_name || 'TP. Quy Nhơn'
+      )}`;
 
   const handleCopyToken = async () => {
     if (!qrToken) return;
     try {
       await navigator.clipboard.writeText(qrToken);
       setCopied(true);
-      toast.success(
-        'Đã sao chép chuỗi qr_token! Bạn có thể dán vào Cổng Thu ngân POS để quét đối soát.'
-      );
+      toast.success('Đã sao chép mã đối soát dự phòng.');
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      toast.warning('Trình duyệt không cho phép copy tự động, hãy chọn và sao chép thủ công.');
+      toast.warning(
+        'Trình duyệt không cho phép sao chép tự động, vui lòng chọn và sao chép thủ công.'
+      );
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-sm">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="qr-ticket-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-sm"
+    >
       <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
         {/* Top Ticket Header */}
-        <div className="flex items-center justify-between bg-gradient-to-r from-eco-800 to-eco-600 px-6 py-4 text-white">
+        <div
+          className={`flex items-center justify-between px-6 py-4 text-white ${
+            isFreeRescue
+              ? 'bg-gradient-to-r from-emerald-800 to-teal-600'
+              : 'bg-gradient-to-r from-eco-800 to-eco-600'
+          }`}
+        >
           <div>
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-200" />
+              {isFreeRescue ? (
+                <Gift className="h-4 w-4 text-emerald-200" />
+              ) : (
+                <ShieldCheck className="h-4 w-4 text-emerald-200" />
+              )}
               <span className="text-xs font-semibold text-emerald-100">
-                Vé Nhận Hàng Điện Tử · HMAC-SHA256
+                {isFreeRescue
+                  ? 'Vé Nhận Suất Giải Cứu 0đ Cộng Đồng'
+                  : 'Vé Nhận Hàng Điện Tử Xác Thực'}
               </span>
             </div>
-            <h3 className="mt-0.5 font-mono text-lg font-black tracking-wide">
+            <h3
+              id="qr-ticket-modal-title"
+              className="mt-0.5 font-mono text-lg font-black tracking-wide"
+            >
               {order?.order_code}
             </h3>
           </div>
@@ -102,7 +149,11 @@ export default function QrTicketModal({ ticket, onClose, onRequestCancel }) {
           </div>
 
           {/* Real Scannable QR Code Container */}
-          <div className="flex flex-col items-center rounded-3xl border-2 border-dashed border-eco-200 bg-eco-50/40 p-5">
+          <div
+            className={`flex flex-col items-center rounded-3xl border-2 border-dashed p-5 ${
+              isFreeRescue ? 'border-teal-200 bg-emerald-50/50' : 'border-eco-200 bg-eco-50/40'
+            }`}
+          >
             {qrToken ? (
               <div className="rounded-2xl bg-white p-4 shadow-md ring-1 ring-slate-200">
                 <QRCodeSVG
@@ -120,29 +171,47 @@ export default function QrTicketModal({ ticket, onClose, onRequestCancel }) {
             )}
 
             <p className="mt-3 text-center text-xs font-medium text-slate-600">
-              Xuất trình mã QR này cho thu ngân quét đối soát 2 bước (BR-08) và thanh toán COD tại
-              quầy.
+              {isFreeRescue
+                ? 'Xuất trình mã QR này cho nhân viên tại quầy để nhận suất ăn miễn phí 0đ.'
+                : 'Xuất trình mã QR này cho nhân viên tại quầy để đối soát và thanh toán trực tiếp.'}
             </p>
 
-            {/* Copyable QR Token Box for Easy Demo */}
+            {/* Collapsible Backup Code Box */}
             {qrToken && (
-              <div className="mt-3 w-full rounded-xl border border-slate-200 bg-white p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Chuỗi qr_token (Dùng để dán demo vào Merchant POS)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCopyToken}
-                    className="inline-flex items-center gap-1 rounded-lg bg-eco-700 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-eco-800"
-                  >
-                    {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                    <span>{copied ? 'Đã copy' : 'Copy QR Token'}</span>
-                  </button>
-                </div>
-                <p className="mt-1.5 break-all rounded-lg bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 select-all">
-                  {qrToken}
-                </p>
+              <div className="mt-3 w-full">
+                <button
+                  type="button"
+                  onClick={() => setShowBackupCode((v) => !v)}
+                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                >
+                  <span>Mã đối soát dự phòng (nhập tay tại quầy)</span>
+                  {showBackupCode ? (
+                    <ChevronUp className="h-4 w-4 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-slate-400" />
+                  )}
+                </button>
+
+                {showBackupCode && (
+                  <div className="mt-2 rounded-xl border border-slate-200 bg-white p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        Dùng khi camera quầy không quét được mã QR
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCopyToken}
+                        className="inline-flex items-center gap-1 rounded-lg bg-eco-700 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-eco-800"
+                      >
+                        {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        <span>{copied ? 'Đã sao chép' : 'Sao chép mã'}</span>
+                      </button>
+                    </div>
+                    <p className="mt-1.5 break-all rounded-lg bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-700 select-all">
+                      {qrToken}
+                    </p>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -163,17 +232,17 @@ export default function QrTicketModal({ ticket, onClose, onRequestCancel }) {
                     Hiệu lực vé còn lại
                   </div>
                   <div className="text-xs opacity-90">
-                    Hạn chót: {formatDateTimeVN(order.expires_at)}
+                    Hạn chót nhận món: {formatDateTimeVN(order.expires_at)}
                   </div>
                 </div>
               </div>
               <div className="font-mono text-xl font-black tabular-nums">
-                {remaining > 0 ? formatCountdown(remaining) : 'HẾT HẠN'}
+                {remaining > 0 ? formatCountdown(remaining) : 'ĐÃ QUÁ HẠN'}
               </div>
             </div>
           )}
 
-          {/* COD Payment Summary */}
+          {/* Payment Summary */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-slate-500">Món ăn giải cứu</span>
@@ -198,11 +267,17 @@ export default function QrTicketModal({ ticket, onClose, onRequestCancel }) {
             </div>
             <div className="border-t border-slate-200 pt-2 flex items-center justify-between">
               <span className="text-sm font-bold text-slate-800">
-                Tiền mặt COD cần trả tại quầy
+                {isFreeRescue ? 'Chi phí tại quầy' : 'Thanh toán tại quầy'}
               </span>
-              <span className="text-lg font-black text-eco-700">
-                {formatCurrency(order?.total_amount)}
-              </span>
+              {isFreeRescue ? (
+                <span className="text-base font-black text-teal-700">
+                  0đ — Suất giải cứu cộng đồng (Miễn phí)
+                </span>
+              ) : (
+                <span className="text-lg font-black text-eco-700">
+                  {formatCurrency(order?.total_amount)}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -223,8 +298,14 @@ export default function QrTicketModal({ ticket, onClose, onRequestCancel }) {
             {order?.order_status === 'PENDING' && onRequestCancel && (
               <button
                 type="button"
+                disabled={remaining <= 0}
+                title={
+                  remaining <= 0
+                    ? 'Đơn đã quá hạn nhận — vui lòng làm mới trạng thái đơn'
+                    : 'Hủy đơn hàng này'
+                }
                 onClick={() => onRequestCancel(order)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-crimson-200 bg-crimson-50 px-3.5 py-2.5 text-xs font-bold text-crimson-700 transition hover:bg-crimson-100"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-crimson-200 bg-crimson-50 px-3.5 py-2.5 text-xs font-bold text-crimson-700 transition hover:bg-crimson-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <XCircle className="h-3.5 w-3.5" />
                 <span>Hủy đơn này</span>

@@ -31,8 +31,23 @@ async function getOrdersSummary() {
   return { byStatus, totals: totals[0] };
 }
 
+async function getProductStockTotals() {
+  const rows = await query(
+    `SELECT
+       COALESCE(SUM(sold_stock), 0) AS total_sold_stock,
+       COALESCE(SUM(expired_unsold_stock), 0) AS total_expired_unsold_stock
+     FROM products`
+  );
+  return rows[0] || { total_sold_stock: 0, total_expired_unsold_stock: 0 };
+}
+
 async function getActivePenaltiesCount() {
-  const rows = await query("SELECT COUNT(*) AS cnt FROM penalty_logs WHERE status = 'ACTIVE'");
+  const rows = await query(
+    `SELECT COUNT(*) AS cnt
+     FROM penalty_logs
+     WHERE status = 'ACTIVE'
+       AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)`
+  );
   return Number(rows[0]?.cnt || 0);
 }
 
@@ -308,6 +323,13 @@ async function findPenaltyByIdJoined(penaltyId, conn = null) {
   return rows[0] || null;
 }
 
+async function findPenaltyMetaById(conn, penaltyId) {
+  const [rows] = await conn.query('SELECT id, customer_id FROM penalty_logs WHERE id = ? LIMIT 1', [
+    penaltyId,
+  ]);
+  return rows[0] || null;
+}
+
 async function lockPenaltyById(conn, penaltyId) {
   const [rows] = await conn.query('SELECT * FROM penalty_logs WHERE id = ? FOR UPDATE', [
     penaltyId,
@@ -356,6 +378,7 @@ module.exports = {
   getLockedCustomersCount,
   getStoresByStatus,
   getOrdersSummary,
+  getProductStockTotals,
   getActivePenaltiesCount,
   getTopStoresBySavedKg,
   findStores,
@@ -372,6 +395,7 @@ module.exports = {
   deleteCategoryInTx,
   findPenalties,
   findPenaltyByIdJoined,
+  findPenaltyMetaById,
   lockPenaltyById,
   lockUserById,
   markPenaltyWaivedInTx,

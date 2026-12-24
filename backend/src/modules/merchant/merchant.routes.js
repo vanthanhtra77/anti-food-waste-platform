@@ -12,10 +12,11 @@ router.use(authenticate, requireRole('MERCHANT'));
 // Dashboard KPIs
 router.get('/dashboard', merchantController.getDashboard);
 
-// Product Inventory CRUD & Emergency Food Safety Recall (BR-03, BR-04)
+// Product Inventory CRUD, 0đ Rescue Conversion & Emergency Food Safety Recall (BR-03, BR-04)
 router.get('/products', merchantController.listProducts);
 router.post('/products', merchantController.createProduct);
 router.put('/products/:id', merchantController.updateProduct);
+router.post('/products/:id/convert-free', merchantController.convertProductToFree);
 router.patch('/products/:id/recall', merchantController.recallProduct);
 
 // Pickup Slots Management (BR-02)

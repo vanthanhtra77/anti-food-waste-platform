@@ -1,5 +1,14 @@
 const { query } = require('../../config/db');
 
+async function getDbNow(conn = null) {
+  if (conn) {
+    const [rows] = await conn.query('SELECT NOW() AS db_now');
+    return new Date(rows[0].db_now);
+  }
+  const rows = await query('SELECT NOW() AS db_now');
+  return new Date(rows[0].db_now);
+}
+
 async function findStoreByOwnerUserId(ownerUserId, conn = null) {
   const sql = `
     SELECT
@@ -89,6 +98,8 @@ async function findProductsByStoreId(storeId, statusFilter = null) {
       p.name,
       p.original_price,
       p.discount_price,
+      p.auto_markdown_enabled,
+      p.allow_free_rescue,
       p.unit_weight_kg,
       p.allergen_info,
       p.storage_condition,
@@ -121,6 +132,8 @@ async function findProductByIdWithCategory(productId, conn = null) {
       p.name,
       p.original_price,
       p.discount_price,
+      p.auto_markdown_enabled,
+      p.allow_free_rescue,
       p.unit_weight_kg,
       p.allergen_info,
       p.storage_condition,
@@ -165,6 +178,8 @@ async function insertProduct(data) {
       name,
       original_price,
       discount_price,
+      auto_markdown_enabled,
+      allow_free_rescue,
       unit_weight_kg,
       allergen_info,
       storage_condition,
@@ -175,7 +190,7 @@ async function insertProduct(data) {
       sold_stock,
       expired_unsold_stock,
       status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 'ACTIVE')
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 'ACTIVE')
   `;
 
   const result = await query(sql, [
@@ -184,6 +199,8 @@ async function insertProduct(data) {
     data.name,
     data.original_price,
     data.discount_price,
+    data.auto_markdown_enabled ? 1 : 0,
+    data.allow_free_rescue ? 1 : 0,
     data.unit_weight_kg,
     data.allergen_info,
     data.storage_condition,
@@ -207,6 +224,8 @@ async function updateProductInTx(conn, productId, fields, addStock = 0) {
       name = ?,
       original_price = ?,
       discount_price = ?,
+      auto_markdown_enabled = ?,
+      allow_free_rescue = ?,
       unit_weight_kg = ?,
       allergen_info = ?,
       storage_condition = ?,
@@ -222,6 +241,8 @@ async function updateProductInTx(conn, productId, fields, addStock = 0) {
     fields.name,
     fields.original_price,
     fields.discount_price,
+    fields.auto_markdown_enabled ? 1 : 0,
+    fields.allow_free_rescue ? 1 : 0,
     fields.unit_weight_kg,
     fields.allergen_info,
     fields.storage_condition,
@@ -231,6 +252,37 @@ async function updateProductInTx(conn, productId, fields, addStock = 0) {
     addStock,
     productId,
   ]);
+}
+
+async function convertProductToFreeInTx(conn, productId) {
+  await conn.query(
+    `UPDATE products
+     SET discount_price = 0,
+         allow_free_rescue = TRUE
+     WHERE id = ?`,
+    [productId]
+  );
+}
+
+async function findPendingSlotIdsByProductId(conn, productId) {
+  const [rows] = await conn.query(
+    `SELECT DISTINCT pickup_slot_id
+     FROM orders
+     WHERE product_id = ? AND order_status = 'PENDING'
+     ORDER BY pickup_slot_id ASC`,
+    [productId]
+  );
+  return rows.map((r) => Number(r.pickup_slot_id));
+}
+
+async function lockSlotsByIds(conn, slotIds) {
+  if (!Array.isArray(slotIds) || slotIds.length === 0) return;
+  const sorted = [...new Set(slotIds.map(Number))].sort((a, b) => a - b);
+  const placeholders = sorted.map(() => '?').join(', ');
+  await conn.query(
+    `SELECT id FROM pickup_slots WHERE id IN (${placeholders}) ORDER BY id ASC FOR UPDATE`,
+    sorted
+  );
 }
 
 async function lockPendingOrdersByProductId(conn, productId) {
@@ -258,15 +310,18 @@ async function cancelOrdersBySafetyInTx(conn, orderIds, reason) {
   );
 }
 
-async function decrementSlotOrdersInTx(conn, slotDecrementMap) {
+async function decrementSlotOrdersInTx(conn, slotDecrementMap, alreadyLockedSlotIds = new Set()) {
   const slotIds = Array.from(slotDecrementMap.keys()).sort((a, b) => a - b);
   if (!slotIds.length) return;
 
-  const placeholders = slotIds.map(() => '?').join(', ');
-  await conn.query(
-    `SELECT id FROM pickup_slots WHERE id IN (${placeholders}) ORDER BY id ASC FOR UPDATE`,
-    slotIds
-  );
+  const unlockedSlotIds = slotIds.filter((id) => !alreadyLockedSlotIds.has(id));
+  if (unlockedSlotIds.length > 0) {
+    const placeholders = unlockedSlotIds.map(() => '?').join(', ');
+    await conn.query(
+      `SELECT id FROM pickup_slots WHERE id IN (${placeholders}) ORDER BY id ASC FOR UPDATE`,
+      unlockedSlotIds
+    );
+  }
 
   for (const slotId of slotIds) {
     const decrementBy = slotDecrementMap.get(slotId);
@@ -338,6 +393,16 @@ async function findSlotById(slotId, conn = null) {
   return rows[0] || null;
 }
 
+async function findExactDuplicateSlot(storeId, slotStart, slotEnd) {
+  const rows = await query(
+    `SELECT id FROM pickup_slots
+     WHERE store_id = ? AND slot_start = ? AND slot_end = ?
+     LIMIT 1`,
+    [storeId, slotStart, slotEnd]
+  );
+  return rows[0] || null;
+}
+
 async function insertSlot(data) {
   const sql = `
     INSERT INTO pickup_slots (
@@ -376,6 +441,7 @@ async function deleteSlotInTx(conn, slotId) {
 }
 
 module.exports = {
+  getDbNow,
   findStoreByOwnerUserId,
   getStoreOrderKpis,
   getStoreProductKpis,
@@ -385,12 +451,16 @@ module.exports = {
   insertProduct,
   lockProductById,
   updateProductInTx,
+  convertProductToFreeInTx,
+  findPendingSlotIdsByProductId,
+  lockSlotsByIds,
   lockPendingOrdersByProductId,
   cancelOrdersBySafetyInTx,
   decrementSlotOrdersInTx,
   markProductRecalledInTx,
   findSlotsByStoreId,
   findSlotById,
+  findExactDuplicateSlot,
   insertSlot,
   lockSlotById,
   countOrdersReferencingSlot,

@@ -3,6 +3,7 @@ const ordersController = require('./orders.controller');
 const { authenticate } = require('../../middlewares/authMiddleware');
 const { requireRole } = require('../../middlewares/rbacMiddleware');
 const { idempotencyMiddleware } = require('../../middlewares/idempotencyMiddleware');
+const { reserveRateLimiter } = require('../../middlewares/rateLimitMiddleware');
 
 const router = express.Router();
 
@@ -11,6 +12,7 @@ router.post(
   '/reserve',
   authenticate,
   requireRole('CUSTOMER'),
+  reserveRateLimiter,
   idempotencyMiddleware,
   ordersController.reserveOrder
 );

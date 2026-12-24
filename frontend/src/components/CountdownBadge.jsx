@@ -13,12 +13,12 @@ export default function CountdownBadge({ expiryTime, nowMs, compact = false }) {
     },
     warning: {
       wrapper: 'bg-urgent-50 text-urgent-700 border-amber-300',
-      label: 'Cận hạn',
+      label: 'Cận giờ',
       Icon: Flame,
     },
     critical: {
       wrapper: 'bg-crimson-50 text-crimson-700 border-crimson-300 animate-pulse-urgent',
-      label: 'Nguy cấp',
+      label: 'Sắp hết hạn',
       Icon: Flame,
     },
     expired: {

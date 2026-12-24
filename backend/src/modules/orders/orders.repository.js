@@ -55,6 +55,7 @@ async function lockProductById(conn, productId) {
   const [rows] = await conn.query(
     `SELECT
        id, store_id, category_id, name, original_price, discount_price,
+       auto_markdown_enabled, allow_free_rescue,
        unit_weight_kg, allergen_info, storage_condition, expiry_time,
        initial_stock, available_stock, reserved_stock, sold_stock,
        expired_unsold_stock, status

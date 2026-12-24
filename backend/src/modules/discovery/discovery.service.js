@@ -1,12 +1,14 @@
 const discoveryRepository = require('./discovery.repository');
 const { roundDistanceKm } = require('../../utils/haversine');
 const { toIsoUtc, formatMySQLDate } = require('../../utils/timeUtils');
+const { computeRescuePricing, computeZeroWasteRate } = require('../../utils/rescuePricing');
 const { badRequest, notFound, ERROR_CODES } = require('../../utils/problemDetails');
 
-const DEFAULT_LAT = 10.7769;
-const DEFAULT_LNG = 106.7009;
+const DEFAULT_LAT = 13.759;
+const DEFAULT_LNG = 109.2185;
 const DEFAULT_RADIUS = 5;
 const ALLOWED_SORTS = new Set(['expiry', 'distance', 'price']);
+const ALLOWED_RESCUE_MODES = new Set(['all', 'free', 'urgent']);
 
 function formatSlot(slot) {
   return {
@@ -27,18 +29,12 @@ function formatTimeString(val) {
   return String(val);
 }
 
-function computeDiscountPercent(originalPrice, discountPrice) {
-  const orig = Number(originalPrice);
-  const disc = Number(discountPrice);
-  if (!orig || orig <= 0) return 0;
-  return Math.round(((orig - disc) / orig) * 100);
-}
-
-function formatProductRow(row, slots, nowMs) {
+function formatProductRow(row, slots, nowMs, storeZeroWasteRate = 100) {
   const expiryDate = new Date(row.expiry_time);
   const remainingSeconds = Math.max(0, Math.floor((expiryDate.getTime() - nowMs) / 1000));
   const originalPrice = Number(row.original_price);
   const discountPrice = Number(row.discount_price);
+  const pricing = computeRescuePricing(row, nowMs);
 
   const formatted = {
     id: Number(row.id),
@@ -47,7 +43,7 @@ function formatProductRow(row, slots, nowMs) {
     name: row.name,
     original_price: originalPrice,
     discount_price: discountPrice,
-    discount_percent: computeDiscountPercent(originalPrice, discountPrice),
+    ...pricing,
     unit_weight_kg: Number(row.unit_weight_kg),
     allergen_info: row.allergen_info,
     storage_condition: row.storage_condition,
@@ -63,6 +59,7 @@ function formatProductRow(row, slots, nowMs) {
     store_address: row.store_address,
     store_latitude: Number(row.store_latitude),
     store_longitude: Number(row.store_longitude),
+    store_zero_waste_rate: storeZeroWasteRate,
     category_name: row.category_name,
     open_time: formatTimeString(row.open_time),
     close_time: formatTimeString(row.close_time),
@@ -139,6 +136,17 @@ async function getNearbyProducts(rawQuery = {}) {
     });
   }
 
+  const rescueMode = rawQuery.rescue_mode
+    ? String(rawQuery.rescue_mode).trim().toLowerCase()
+    : 'all';
+  if (!ALLOWED_RESCUE_MODES.has(rescueMode)) {
+    invalidParams.push({
+      field: 'rescue_mode',
+      reason: 'rescue_mode chỉ chấp nhận các giá trị: all, free, urgent',
+      rejected_value: rawQuery.rescue_mode,
+    });
+  }
+
   if (invalidParams.length > 0) {
     throw badRequest('Tham số tìm kiếm không hợp lệ.', ERROR_CODES.VALIDATION_ERROR, invalidParams);
   }
@@ -161,7 +169,10 @@ async function getNearbyProducts(rawQuery = {}) {
   });
 
   const storeIds = [...new Set(productRows.map((r) => Number(r.store_id)))];
-  const allSlots = await discoveryRepository.findValidPickupSlotsByStoreIds(storeIds);
+  const [allSlots, storeStockStats] = await Promise.all([
+    discoveryRepository.findValidPickupSlotsByStoreIds(storeIds),
+    discoveryRepository.findStoreStockStatsByStoreIds(storeIds),
+  ]);
 
   const slotsByStore = new Map();
   for (const slot of allSlots) {
@@ -172,20 +183,109 @@ async function getNearbyProducts(rawQuery = {}) {
     slotsByStore.get(sid).push(slot);
   }
 
+  const zeroWasteByStore = new Map();
+  for (const st of storeStockStats) {
+    zeroWasteByStore.set(
+      Number(st.store_id),
+      computeZeroWasteRate(st.total_sold_stock, st.total_expired_unsold_stock)
+    );
+  }
+
   const now = new Date();
   const nowMs = now.getTime();
 
-  const items = productRows.map((row) => {
-    const storeSlots = slotsByStore.get(Number(row.store_id)) || [];
+  let items = productRows.map((row) => {
+    const sid = Number(row.store_id);
+    const storeSlots = slotsByStore.get(sid) || [];
     const productExpiryMs = new Date(row.expiry_time).getTime();
     const validSlots = storeSlots.filter((s) => new Date(s.slot_end).getTime() <= productExpiryMs);
-    return formatProductRow(row, validSlots, nowMs);
+    const zeroWasteRate = zeroWasteByStore.has(sid) ? zeroWasteByStore.get(sid) : 100;
+    return formatProductRow(row, validSlots, nowMs, zeroWasteRate);
   });
+
+  if (rescueMode === 'free') {
+    items = items.filter((item) => item.is_free_rescue === true);
+  } else if (rescueMode === 'urgent') {
+    items = items.filter(
+      (item) =>
+        !item.is_free_rescue &&
+        (item.rescue_tier === 'URGENT_MARKDOWN' || item.rescue_tier === 'LAST_CHANCE')
+    );
+  }
+
+  if (sortRaw === 'price') {
+    items.sort((a, b) => {
+      if (a.effective_price !== b.effective_price) {
+        return a.effective_price - b.effective_price;
+      }
+      return (a.distance_km ?? 0) - (b.distance_km ?? 0);
+    });
+  }
+
+  let nearestFallback = [];
+  if (items.length === 0) {
+    const fallbackRows = await discoveryRepository.findNearestApprovedStores(lat, lng, 3);
+    nearestFallback = fallbackRows.map((r) => ({
+      store_id: Number(r.store_id),
+      store_name: r.store_name,
+      address: r.address,
+      latitude: Number(r.latitude),
+      longitude: Number(r.longitude),
+      distance_km: roundDistanceKm(r.distance_km, 2),
+      active_product_count: Number(r.active_product_count || 0),
+    }));
+  }
 
   return {
     server_time: now.toISOString(),
     count: items.length,
     items,
+    nearest_fallback: nearestFallback,
+  };
+}
+
+/**
+ * Public community food-rescue impact summary for TP. Quy Nhơn.
+ */
+async function getImpactSummary() {
+  const { orderStats, stockStats, activeProducts } =
+    await discoveryRepository.findImpactSummaryData();
+  const now = new Date();
+  const nowMs = now.getTime();
+
+  const totalSavedKg = Number(Number(orderStats.total_saved_kg || 0).toFixed(2));
+  const totalCo2PreventedKg = Number((totalSavedKg * 2.5).toFixed(2));
+  const totalMealsSaved = Number(orderStats.total_meals_saved || 0);
+  const totalCompletedOrders = Number(orderStats.total_completed_orders || 0);
+  const totalFreeRescueOrders = Number(orderStats.total_free_rescue_orders || 0);
+  const zeroWasteRate = computeZeroWasteRate(
+    stockStats.total_sold_stock,
+    stockStats.total_expired_unsold_stock
+  );
+
+  let freeRescueItems = 0;
+  let urgentMarkdownItems = 0;
+  for (const prod of activeProducts) {
+    const pricing = computeRescuePricing(prod, nowMs);
+    if (pricing.is_free_rescue) {
+      freeRescueItems += 1;
+    } else if (pricing.rescue_tier === 'URGENT_MARKDOWN' || pricing.rescue_tier === 'LAST_CHANCE') {
+      urgentMarkdownItems += 1;
+    }
+  }
+
+  return {
+    total_saved_kg: totalSavedKg,
+    total_co2_prevented_kg: totalCo2PreventedKg,
+    total_meals_saved: totalMealsSaved,
+    total_completed_orders: totalCompletedOrders,
+    total_free_rescue_orders: totalFreeRescueOrders,
+    zero_waste_rate: zeroWasteRate,
+    active_rescue_items: activeProducts.length,
+    free_rescue_items: freeRescueItems,
+    urgent_markdown_items: urgentMarkdownItems,
+    city: 'TP. Quy Nhơn',
+    server_time: now.toISOString(),
   };
 }
 
@@ -201,17 +301,23 @@ async function getProductDetail(rawProductId) {
   }
 
   const row = await discoveryRepository.findProductById(productId);
-  if (!row) {
+  if (!row || row.store_approval_status !== 'APPROVED' || row.status === 'HIDDEN') {
     throw notFound(`Không tìm thấy sản phẩm với ID #${productId}.`, ERROR_CODES.RESOURCE_NOT_FOUND);
   }
 
-  const [validSlots, reviewSummary] = await Promise.all([
+  const [validSlots, reviewSummary, storeStockStats] = await Promise.all([
     discoveryRepository.findValidPickupSlotsForProduct(row.store_id, row.expiry_time),
     discoveryRepository.findStoreReviewSummary(row.store_id),
+    discoveryRepository.findStoreStockStatsByStoreIds([Number(row.store_id)]),
   ]);
 
+  const storeStats = storeStockStats[0];
+  const storeZeroWasteRate = storeStats
+    ? computeZeroWasteRate(storeStats.total_sold_stock, storeStats.total_expired_unsold_stock)
+    : 100;
+
   const now = new Date();
-  const product = formatProductRow(row, validSlots, now.getTime());
+  const product = formatProductRow(row, validSlots, now.getTime(), storeZeroWasteRate);
 
   return {
     ...product,
@@ -226,6 +332,7 @@ async function getProductDetail(rawProductId) {
       cut_off_minutes: Number(row.cut_off_minutes),
       cut_off_time: formatTimeString(row.cut_off_time),
       approval_status: row.store_approval_status,
+      zero_waste_rate: storeZeroWasteRate,
     },
     reviews: {
       avg_rating: reviewSummary.avg_rating,
@@ -247,5 +354,6 @@ async function getProductDetail(rawProductId) {
 
 module.exports = {
   getNearbyProducts,
+  getImpactSummary,
   getProductDetail,
 };

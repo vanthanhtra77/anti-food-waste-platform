@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const env = require('../config/env');
-const { unauthorized, ERROR_CODES } = require('../utils/problemDetails');
+const { query } = require('../config/db');
+const { unauthorized, forbidden, ERROR_CODES } = require('../utils/problemDetails');
 
 function extractBearerToken(req) {
   const authHeader = req.headers.authorization || req.headers.Authorization;
@@ -22,45 +23,77 @@ function decodeUserFromToken(token) {
   };
 }
 
+async function fetchUserStatusById(userId) {
+  const rows = await query('SELECT id, status FROM users WHERE id = ? LIMIT 1', [userId]);
+  return rows[0] || null;
+}
+
 /**
- * Require a valid Bearer Access Token and attach `req.user`.
+ * Require a valid Bearer Access Token, verify the user still exists and is ACTIVE,
+ * and attach `req.user`.
  */
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   const token = extractBearerToken(req);
   if (!token) {
     return next(
       unauthorized(
-        'Vui lòng đăng nhập và cung cấp Access Token hợp lệ trong header Authorization.',
+        'Vui lòng đăng nhập để tiếp tục sử dụng tính năng này.',
         ERROR_CODES.UNAUTHORIZED
       )
     );
   }
 
+  let decodedUser;
   try {
-    req.user = decodeUserFromToken(token);
-    return next();
+    decodedUser = decodeUserFromToken(token);
   } catch (err) {
     if (err && err.name === 'TokenExpiredError') {
       return next(
         unauthorized(
-          'Access Token đã hết hạn. Vui lòng làm mới phiên đăng nhập.',
+          'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.',
           ERROR_CODES.TOKEN_EXPIRED
         )
       );
     }
     return next(
       unauthorized(
-        'Access Token không hợp lệ hoặc chữ ký không chính xác.',
+        'Thông tin xác thực không hợp lệ. Vui lòng đăng nhập lại.',
         ERROR_CODES.INVALID_TOKEN
       )
     );
   }
+
+  try {
+    const dbUser = await fetchUserStatusById(decodedUser.id);
+    if (!dbUser) {
+      return next(
+        unauthorized(
+          'Tài khoản không còn tồn tại trong hệ thống. Vui lòng đăng nhập lại.',
+          ERROR_CODES.UNAUTHORIZED
+        )
+      );
+    }
+    if (dbUser.status !== 'ACTIVE') {
+      return next(
+        forbidden(
+          'Tài khoản của bạn đã bị khóa bởi quản trị viên. Vui lòng liên hệ bộ phận hỗ trợ.',
+          ERROR_CODES.ACCOUNT_LOCKED
+        )
+      );
+    }
+
+    req.user = decodedUser;
+    return next();
+  } catch (err) {
+    return next(err);
+  }
 }
 
 /**
- * Optionally attach `req.user` if a valid Bearer token is present; otherwise continue as anonymous.
+ * Optionally attach `req.user` if a valid Bearer token is present and user is ACTIVE;
+ * otherwise continue as anonymous.
  */
-function optionalAuthenticate(req, res, next) {
+async function optionalAuthenticate(req, res, next) {
   const token = extractBearerToken(req);
   if (!token) {
     req.user = null;
@@ -68,7 +101,9 @@ function optionalAuthenticate(req, res, next) {
   }
 
   try {
-    req.user = decodeUserFromToken(token);
+    const decodedUser = decodeUserFromToken(token);
+    const dbUser = await fetchUserStatusById(decodedUser.id);
+    req.user = dbUser && dbUser.status === 'ACTIVE' ? decodedUser : null;
   } catch (_err) {
     req.user = null;
   }

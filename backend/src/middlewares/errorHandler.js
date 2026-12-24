@@ -42,7 +42,15 @@ function errorHandler(err, req, res, next) {
       );
     } else if (err && err.code === 'ER_CHECK_CONSTRAINT_VIOLATED') {
       appError = unprocessable(
-        'Dữ liệu vi phạm ràng buộc toàn vẹn nghiệp vụ của cơ sở dữ liệu (CHECK constraint).',
+        'Dữ liệu không thỏa mãn quy định kiểm tra của hệ thống.',
+        ERROR_CODES.CONSTRAINT_VIOLATION
+      );
+    } else if (
+      err &&
+      (err.code === 'ER_ROW_IS_REFERENCED_2' || err.code === 'ER_ROW_IS_REFERENCED')
+    ) {
+      appError = conflict(
+        'Không thể xóa dữ liệu vì đang được liên kết với bản ghi khác.',
         ERROR_CODES.CONSTRAINT_VIOLATION
       );
     } else if (
@@ -50,13 +58,13 @@ function errorHandler(err, req, res, next) {
       (err.code === 'ER_NO_REFERENCED_ROW_2' || err.code === 'ER_NO_REFERENCED_ROW')
     ) {
       appError = badRequest(
-        'Khóa tham chiếu không tồn tại trong hệ thống.',
+        'Thông tin liên kết không tồn tại hoặc đã bị xóa.',
         ERROR_CODES.VALIDATION_ERROR
       );
     } else if (err && (err.code === 'ER_LOCK_DEADLOCK' || err.code === 'ER_LOCK_WAIT_TIMEOUT')) {
       appError = conflict(
-        'Hệ thống đang xử lý giao dịch đồng thời trên cùng tài nguyên. Vui lòng thử lại.',
-        ERROR_CODES.ORDER_ALREADY_PROCESSED
+        'Hệ thống đang bận xử lý đồng thời, vui lòng thử lại sau giây lát.',
+        ERROR_CODES.SERVICE_UNAVAILABLE
       );
     } else {
       if (process.env.NODE_ENV !== 'test') {
