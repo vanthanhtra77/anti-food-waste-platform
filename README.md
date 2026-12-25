@@ -1,4 +1,4 @@
-# EcoRescue — Hệ thống Bán và Giải cứu Thực phẩm Cận ngày
+# EcoRescue — Hệ thống Bán và Giải cứu Thực phẩm Cận ngày tại TP. Quy Nhơn
 
 - **Học phần:** Thực hành Chuyên ngành Công nghệ Phần mềm (SEPR)
 - **Sinh viên thực hiện:** Văn Thanh Trà (MSV: `4651050286`)
@@ -10,7 +10,7 @@
 
 Nhiều tiệm bánh, siêu thị mini và cửa hàng thực phẩm thường có các sản phẩm sắp đến hạn sử dụng nhưng vẫn còn chất lượng tốt; nếu không bán kịp trong ngày sẽ phải bỏ đi gây lãng phí.
 
-**EcoRescue** là ứng dụng web kết nối các cửa hàng này với người tiêu dùng ở gần. Cửa hàng có thể đăng bán thực phẩm cận hạn với mức giá ưu đãi (giảm 50%–70%), còn khách hàng có thể tìm kiếm món ăn gần mình, đặt giữ chỗ trước trên web, sau đó đến trực tiếp cửa hàng xuất trình mã QR và thanh toán tiền mặt khi nhận hàng.
+**EcoRescue** là ứng dụng web kết nối các cửa hàng này với người tiêu dùng ở gần tại **TP. Quy Nhơn** thông qua bản đồ tương tác **Leaflet**. Cửa hàng có thể đăng bán thực phẩm cận hạn với mức giá ưu đãi (tự động giảm sâu cận giờ `-20% / -40%` hoặc chia sẻ **giải cứu 0đ cộng đồng** cuối ca), còn khách hàng có thể tìm kiếm món ăn gần mình, đặt giữ chỗ trước trên web, sau đó đến trực tiếp cửa hàng xuất trình mã QR để nhận món (thanh toán tiền mặt với đơn có phí hoặc nhận miễn phí với suất `0đ`).
 
 ---
 
@@ -18,16 +18,16 @@ Nhiều tiệm bánh, siêu thị mini và cửa hàng thực phẩm thường c
 
 ### Khách hàng
 - Đăng ký, đăng nhập và quản lý thông tin tài khoản.
-- Tìm kiếm thực phẩm cận hạn theo khoảng cách gần vị trí hiện tại, lọc theo danh mục và sắp xếp theo giá.
-- Đặt giữ chỗ thực phẩm (giới hạn tối đa 2 đơn đang chờ cùng lúc để tránh đặt ảo) và nhận mã QR đơn hàng.
+- Tìm kiếm thực phẩm cận hạn quanh **TP. Quy Nhơn** trên **bản đồ tương tác Leaflet** (hỗ trợ 4 mốc chọn nhanh), lọc theo danh mục, nhóm giảm sâu cận giờ / **giải cứu 0đ cộng đồng** và sắp xếp theo giá.
+- Đặt giữ chỗ thực phẩm (giới hạn tối đa 2 đơn đang chờ cùng lúc và tối đa **2 suất/đơn** với món `0đ` cộng đồng để chia sẻ công bằng) và nhận mã QR đơn hàng.
 - Xem lịch sử đơn hàng, chủ động hủy đơn (hủy trước giờ đóng khung nhận 30 phút sẽ miễn phí; hủy muộn hoặc không đến nhận quá 3 lần sẽ bị tạm khóa đặt hàng).
 - Đánh giá đơn hàng sau khi hoàn tất và xem tổng khối lượng thực phẩm đã giải cứu.
 
 ### Cửa hàng (Merchant)
-- Đăng bán, chỉnh sửa và theo dõi số lượng sản phẩm cận hạn (đang bán, đã được đặt giữ, đã bán, đã hết hạn).
+- Đăng bán, chỉnh sửa, bật giảm giá động cận giờ (`-20% / -40%`), chuyển đổi sang **Giải cứu 0đ Cộng đồng chỉ với 1 chạm** và theo dõi số lượng sản phẩm cận hạn (đang bán, đã được đặt giữ, đã bán, đã hết hạn).
 - Thu hồi khẩn cấp sản phẩm khi phát hiện vấn đề an toàn thực phẩm (tự động hủy các đơn đang chờ mà không tính lỗi cho khách).
 - Quản lý các khung giờ nhận hàng trong ngày.
-- Xác nhận mã QR theo 2 bước tại quầy: kiểm tra thông tin đơn hàng trước, sau đó xác nhận đã thu tiền mặt và giao hàng.
+- Xác nhận mã QR theo 2 bước tại quầy: kiểm tra thông tin đơn hàng trước, sau đó xác nhận bàn giao (thu tiền mặt với đơn COD hoặc trao suất với đơn `0đ`).
 
 ### Quản trị viên (Admin)
 - Xem thống kê tổng quan của hệ thống (số đơn hoàn thành, doanh thu, khối lượng thực phẩm giải cứu).
@@ -39,7 +39,7 @@ Nhiều tiệm bánh, siêu thị mini và cửa hàng thực phẩm thường c
 
 ## 3. Công nghệ sử dụng
 
-- **Giao diện (Frontend):** React 18, Vite, Tailwind CSS
+- **Giao diện (Frontend):** React 18, Vite, Tailwind CSS, Leaflet (bản đồ OpenStreetMap)
 - **Máy chủ (Backend):** Node.js, Express.js
 - **Cơ sở dữ liệu:** MySQL 8.0
 - **Kiểm thử & Đóng gói:** Jest, Supertest, Docker Compose
@@ -88,7 +88,7 @@ npm run db:seed
 npm run dev
 ```
 
-- Lệnh `npm run db:seed` sẽ tự động tạo cơ sở dữ liệu `anti_food_waste_db`, tạo toàn bộ bảng và thêm sẵn dữ liệu mẫu (cửa hàng, sản phẩm còn hạn, tài khoản thử nghiệm).
+- Lệnh `npm run db:seed` sẽ tự động tạo cơ sở dữ liệu `anti_food_waste_db`, tạo toàn bộ bảng và thêm sẵn dữ liệu mẫu tại TP. Quy Nhơn (5 cửa hàng, 9 sản phẩm còn hạn/giảm sâu/`0đ`, tài khoản thử nghiệm).
 - Sau khi chạy thành công, Backend lắng nghe tại: `http://localhost:4000`
 
 ### Bước 3: Chạy Frontend
