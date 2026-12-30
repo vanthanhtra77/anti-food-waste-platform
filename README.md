@@ -17,23 +17,26 @@ Nhiều tiệm bánh, siêu thị mini và cửa hàng thực phẩm thường c
 ## 2. Các chức năng chính
 
 ### Khách hàng
-- Đăng ký, đăng nhập và quản lý thông tin tài khoản.
+- Đăng ký, đăng nhập, cập nhật thông tin cá nhân và đổi mật khẩu.
 - Tìm kiếm thực phẩm cận hạn quanh **TP. Quy Nhơn** trên **bản đồ tương tác Leaflet** (hỗ trợ 4 mốc chọn nhanh), lọc theo danh mục, nhóm giảm sâu cận giờ / **giải cứu 0đ cộng đồng** và sắp xếp theo giá.
-- Đặt giữ chỗ thực phẩm (giới hạn tối đa 2 đơn đang chờ cùng lúc và tối đa **2 suất/đơn** với món `0đ` cộng đồng để chia sẻ công bằng) và nhận mã QR đơn hàng.
+- Xem đánh giá thực tế của cửa hàng trước khi đặt giữ chỗ (giới hạn tối đa 2 đơn đang chờ cùng lúc và tối đa **2 suất/đơn** với món `0đ` cộng đồng để chia sẻ công bằng) và nhận mã QR đơn hàng.
 - Xem lịch sử đơn hàng, chủ động hủy đơn (hủy trước giờ đóng khung nhận 30 phút sẽ miễn phí; hủy muộn hoặc không đến nhận quá 3 lần sẽ bị tạm khóa đặt hàng).
 - Đánh giá đơn hàng sau khi hoàn tất và xem tổng khối lượng thực phẩm đã giải cứu.
+- Trò chuyện cùng **EcoBot (Trợ lý Giải cứu AI)** góc dưới màn hình để tìm suất `0đ`, lọc món theo ngân sách & thành phần dị ứng, tra cứu hạn hủy miễn phí và bấm **Đặt giữ ngay** trực tiếp từ thẻ món gợi ý.
 
 ### Cửa hàng (Merchant)
-- Đăng bán, chỉnh sửa, bật giảm giá động cận giờ (`-20% / -40%`), chuyển đổi sang **Giải cứu 0đ Cộng đồng chỉ với 1 chạm** và theo dõi số lượng sản phẩm cận hạn (đang bán, đã được đặt giữ, đã bán, đã hết hạn).
+- Tự đăng ký hồ sơ đối tác cửa hàng trực tuyến (chờ quản trị viên phê duyệt) và cập nhật cài đặt địa chỉ, tọa độ GPS, giờ mở/đóng cửa.
+- Đăng bán, chỉnh sửa, bật giảm giá động cận giờ (`-20%` khi còn `≤ 3 giờ`, `-40%` khi còn `≤ 90 phút`), chuyển đổi sang **Giải cứu 0đ Cộng đồng chỉ với 1 chạm** và theo dõi số lượng sản phẩm cận hạn 4 trạng thái (đang bán, đã được đặt giữ, đã bán, đã hết hạn).
 - Thu hồi khẩn cấp sản phẩm khi phát hiện vấn đề an toàn thực phẩm (tự động hủy các đơn đang chờ mà không tính lỗi cho khách).
-- Quản lý các khung giờ nhận hàng trong ngày.
-- Xác nhận mã QR theo 2 bước tại quầy: kiểm tra thông tin đơn hàng trước, sau đó xác nhận bàn giao (thu tiền mặt với đơn COD hoặc trao suất với đơn `0đ`).
+- Quản lý và tạo nhanh các khung giờ nhận hàng mẫu trong ngày.
+- Xác nhận mã QR theo 2 bước tại quầy hỗ trợ **quét trực tiếp bằng Camera trình duyệt**, quét từ ảnh QR hoặc nhập mã dự phòng: kiểm tra thông tin đơn hàng trước, sau đó xác nhận bàn giao (thu tiền mặt với đơn có phí hoặc trao suất với đơn `0đ`).
+- Theo dõi biểu đồ xu hướng giải cứu 7 ngày, tỷ trọng 4 trạng thái tồn kho, xuất báo cáo CSV và xem đánh giá từ khách hàng.
 
 ### Quản trị viên (Admin)
-- Xem thống kê tổng quan của hệ thống (số đơn hoàn thành, doanh thu, khối lượng thực phẩm giải cứu).
-- Phê duyệt hồ sơ cửa hàng mới đăng ký.
-- Thêm, sửa, xóa danh mục sản phẩm.
-- Xem danh sách tài khoản bị khóa và miễn giảm phạt (mở khóa) khi cần thiết.
+- Xem thống kê tổng quan, biểu đồ tác động giải cứu 7 ngày toàn TP. Quy Nhơn, đóng góp theo danh mục và xuất báo cáo CSV.
+- Phê duyệt, từ chối hoặc tạm đình chỉ hồ sơ cửa hàng đối tác.
+- Thêm, sửa, xóa / tạm ẩn danh mục sản phẩm.
+- Xem danh sách tài khoản bị khóa, miễn giảm phạt (mở khóa tức thời), kiểm duyệt đánh giá khách hàng (ẩn / khôi phục hiển thị) và quản lý trạng thái tài khoản thành viên.
 
 ---
 
@@ -78,7 +81,7 @@ Mở terminal tại thư mục gốc dự án:
 cd backend
 ```
 
-Tạo file cấu hình `.env` từ file mẫu (trên Windows dùng `copy .env.example .env`, trên macOS/Linux dùng `cp .env.example .env`), sau đó mở file `backend/.env` và chỉnh lại `DB_USER`, `DB_PASSWORD` cho khớp với MySQL trên máy bạn.
+Tạo file cấu hình `.env` từ file mẫu (trên Windows dùng `copy .env.example .env`, trên macOS/Linux dùng `cp .env.example .env`), sau đó mở file `backend/.env` và chỉnh lại `DB_USER`, `DB_PASSWORD` cho khớp với MySQL trên máy bạn. *(Tùy chọn: có thể điền thêm `GEMINI_API_KEY` để bật chế độ hội thoại Gemini Flash cho EcoBot; nếu để trống, EcoBot tự động vận hành ở chế độ Trợ lý Nội bộ gắn dữ liệu MySQL thực).*
 
 Tiếp theo, cài đặt thư viện, tạo cơ sở dữ liệu mẫu và chạy máy chủ Backend:
 

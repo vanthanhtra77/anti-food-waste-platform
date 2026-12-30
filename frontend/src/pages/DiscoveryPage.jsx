@@ -41,6 +41,7 @@ import {
   formatShortDuration,
   formatWeightKg,
   getProductImage,
+  handleFoodImageError,
 } from '../utils/format';
 
 const LOCATION_PRESETS = [
@@ -151,12 +152,38 @@ export default function DiscoveryPage() {
     fetchProducts();
   }, [fetchProducts]);
 
+  // Sync active Quy Nhon map location & radius with EcoBot Assistant
+  useEffect(() => {
+    const payload = {
+      lat: Number(location.lat),
+      lng: Number(location.lng),
+      radius: Number(radius),
+      location_label: location.label || 'ĐH Quy Nhơn · An Dương Vương',
+    };
+    try {
+      sessionStorage.setItem('ecorescue_map_location_v1', JSON.stringify(payload));
+    } catch {
+      // Ignore storage errors
+    }
+    window.dispatchEvent(new CustomEvent('ecorescue:location-changed', { detail: payload }));
+  }, [location, radius]);
+
   const refreshImpact = useCallback(() => {
     discoveryApi
       .getImpactSummary()
       .then((summary) => setImpactSummary(summary))
       .catch(() => {});
   }, []);
+
+  // Auto-refresh discovery list when an order is reserved/cancelled from EcoBot widget
+  useEffect(() => {
+    const handleOrderChanged = () => {
+      fetchProducts();
+      refreshImpact();
+    };
+    window.addEventListener('ecorescue:order-changed', handleOrderChanged);
+    return () => window.removeEventListener('ecorescue:order-changed', handleOrderChanged);
+  }, [fetchProducts, refreshImpact]);
 
   const allLiveItems = useMemo(
     () =>
@@ -788,6 +815,7 @@ export default function DiscoveryPage() {
                   <img
                     src={getProductImage(item)}
                     alt={item.name}
+                    onError={handleFoodImageError}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     loading="lazy"
                   />

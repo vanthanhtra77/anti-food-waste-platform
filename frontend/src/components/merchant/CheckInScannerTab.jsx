@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Banknote,
@@ -9,7 +9,6 @@ import {
   Leaf,
   Package,
   Phone,
-  QrCode,
   ScanLine,
   ShieldCheck,
   Sparkles,
@@ -18,6 +17,7 @@ import {
 } from 'lucide-react';
 import { merchantApi } from '../../api/endpoints';
 import { useToast } from '../../context/ToastContext';
+import QrCameraScanner from './QrCameraScanner';
 import {
   formatCurrency,
   formatDateTimeVN,
@@ -47,40 +47,56 @@ export default function CheckInScannerTab({ pendingOrders = [], onHandoverComple
     order?.is_free_rescue || verifiedData?.is_free_rescue || (order && amountDue === 0)
   );
 
+  const verifyToken = useCallback(
+    async (rawToken) => {
+      const token = String(rawToken || '').trim();
+      if (!token) {
+        toast.warning('Vui lòng quét hoặc dán mã vé QR của khách hàng trước khi xác thực.');
+        return;
+      }
+      setVerifying(true);
+      setLastCompleted(null);
+      setStep2Confirmed(false);
+      try {
+        const res = await merchantApi.verifyQr(token);
+        playBeep('scan');
+        setVerifiedData({
+          ...res,
+          qr_token: token,
+        });
+        const verifiedAmount = Number(res.cod_amount_due ?? res.order?.total_amount ?? 0);
+        const isFree = Boolean(
+          res.order?.is_free_rescue || res.is_free_rescue || verifiedAmount === 0
+        );
+        toast.info(
+          isFree
+            ? `Đã đối soát thành công đơn ${res.order?.order_code}. Đây là suất Giải cứu 0đ Cộng đồng (không thu tiền) — vui lòng kiểm tra suất ăn và xác nhận bàn giao ở Bước 2!`
+            : `Đã đối soát thành công đơn ${res.order?.order_code}. Đơn vẫn đang chờ nhận — vui lòng thu đủ tiền mặt trước khi bấm xác nhận Bước 2!`,
+          'Bước 1: Xác thực vé QR hợp lệ'
+        );
+      } catch (err) {
+        setVerifiedData(null);
+        toast.error(err);
+      } finally {
+        setVerifying(false);
+      }
+    },
+    [toast]
+  );
+
   const handleStep1Verify = async (e) => {
     if (e) e.preventDefault();
-    const token = qrInput.trim();
-    if (!token) {
-      toast.warning('Vui lòng quét hoặc dán mã vé QR của khách hàng trước khi xác thực.');
-      return;
-    }
-    setVerifying(true);
-    setLastCompleted(null);
-    setStep2Confirmed(false);
-    try {
-      const res = await merchantApi.verifyQr(token);
-      playBeep('scan');
-      setVerifiedData({
-        ...res,
-        qr_token: token,
-      });
-      const verifiedAmount = Number(res.cod_amount_due ?? res.order?.total_amount ?? 0);
-      const isFree = Boolean(
-        res.order?.is_free_rescue || res.is_free_rescue || verifiedAmount === 0
-      );
-      toast.info(
-        isFree
-          ? `Đã đối soát thành công đơn ${res.order?.order_code}. Đây là suất Giải cứu 0đ Cộng đồng (không thu tiền) — vui lòng kiểm tra suất ăn và xác nhận bàn giao ở Bước 2!`
-          : `Đã đối soát thành công đơn ${res.order?.order_code}. Đơn vẫn đang chờ nhận — vui lòng thu đủ tiền mặt trước khi bấm xác nhận Bước 2!`,
-        'Bước 1: Xác thực vé QR hợp lệ'
-      );
-    } catch (err) {
-      setVerifiedData(null);
-      toast.error(err);
-    } finally {
-      setVerifying(false);
-    }
+    await verifyToken(qrInput);
   };
+
+  const handleCameraDecoded = useCallback(
+    (decodedToken) => {
+      setQrInput(decodedToken);
+      setSelectedQuickQr('');
+      verifyToken(decodedToken);
+    },
+    [verifyToken]
+  );
 
   const handleStep2ConfirmHandover = async () => {
     if (!verifiedData?.order?.id) return;
@@ -177,20 +193,9 @@ export default function CheckInScannerTab({ pendingOrders = [], onHandoverComple
             </span>
           </div>
 
-          {/* Animated POS Viewfinder */}
-          <div className="relative mt-4 flex h-52 flex-col items-center justify-center overflow-hidden rounded-2xl border-4 border-slate-800 bg-slate-900 shadow-inner">
-            <div className="relative flex h-36 w-36 items-center justify-center rounded-2xl border-2 border-dashed border-emerald-400/60">
-              <div className="absolute -left-1 -top-1 h-5 w-5 rounded-tl-lg border-l-4 border-t-4 border-emerald-400" />
-              <div className="absolute -right-1 -top-1 h-5 w-5 rounded-tr-lg border-r-4 border-t-4 border-emerald-400" />
-              <div className="absolute -bottom-1 -left-1 h-5 w-5 rounded-bl-lg border-b-4 border-l-4 border-emerald-400" />
-              <div className="absolute -bottom-1 -right-1 h-5 w-5 rounded-br-lg border-b-4 border-r-4 border-emerald-400" />
-              <div className="animate-scan-laser absolute left-2 right-2 h-0.5 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_10px_#34d399]" />
-              <QrCode className="h-12 w-12 text-emerald-400/25" />
-            </div>
-            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-black/50 px-3 py-1 text-[11px] font-semibold text-emerald-300">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
-              <span>Sẵn sàng quét QR cầm tay hoặc dán mã vé đối soát</span>
-            </div>
+          {/* Live Browser Camera & Image QR Scanner */}
+          <div className="mt-4">
+            <QrCameraScanner onDecoded={handleCameraDecoded} disabled={verifying || confirming} />
           </div>
 
           {/* Quick-Pick Pending Orders */}

@@ -81,6 +81,24 @@ async function deleteSlot(req, res, next) {
   }
 }
 
+async function listReviews(req, res, next) {
+  try {
+    const result = await merchantService.listReviews(req.user.id);
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function updateStore(req, res, next) {
+  try {
+    const result = await merchantService.updateStore(req.user.id, req.body || {});
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   getDashboard,
   listProducts,
@@ -91,4 +109,6 @@ module.exports = {
   listSlots,
   createSlot,
   deleteSlot,
+  listReviews,
+  updateStore,
 };

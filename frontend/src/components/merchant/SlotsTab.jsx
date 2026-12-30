@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CalendarClock, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CalendarClock, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { merchantApi } from '../../api/endpoints';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -37,6 +37,7 @@ export default function SlotsTab({ slots = [], onChanged }) {
   );
   const [maxOrders, setMaxOrders] = useState(10);
   const [creating, setCreating] = useState(false);
+  const [creatingBatch, setCreatingBatch] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [confirmDeleteSlot, setConfirmDeleteSlot] = useState(null);
 
@@ -84,6 +85,71 @@ export default function SlotsTab({ slots = [], onChanged }) {
       toast.error(err);
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleQuickCreateTemplates = async () => {
+    setCreatingBatch(true);
+    try {
+      const now = new Date(getServerNowMs());
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
+        2,
+        '0'
+      )}-${String(now.getDate()).padStart(2, '0')}`;
+      const maxEndToday = new Date(`${todayStr}T23:50:00`).getTime();
+
+      // Build 2 upcoming 90-minute templates starting at next clean 30-min block
+      const baseMs = Math.ceil((now.getTime() + 30 * 60000) / (30 * 60000)) * (30 * 60000);
+      const templates = [
+        { start: new Date(baseMs), end: new Date(baseMs + 90 * 60000) },
+        { start: new Date(baseMs + 90 * 60000), end: new Date(baseMs + 180 * 60000) },
+      ].filter((tpl) => tpl.end.getTime() <= maxEndToday && tpl.start.getTime() > now.getTime());
+
+      if (templates.length === 0) {
+        toast.info(
+          'Hôm nay đã quá sát giờ đóng cửa. Hãy chọn khung giờ cho ngày mai ở biểu mẫu phía trên.'
+        );
+        return;
+      }
+
+      let createdCount = 0;
+      let skippedCount = 0;
+      for (const tpl of templates) {
+        const slotDateStr = `${tpl.start.getFullYear()}-${String(tpl.start.getMonth() + 1).padStart(
+          2,
+          '0'
+        )}-${String(tpl.start.getDate()).padStart(2, '0')}`;
+        try {
+          await merchantApi.createSlot({
+            slot_date: slotDateStr,
+            slot_start: tpl.start.toISOString(),
+            slot_end: tpl.end.toISOString(),
+            max_orders: Number(maxOrders) || 10,
+          });
+          createdCount += 1;
+        } catch (err) {
+          if (err?.response?.status === 409) {
+            skippedCount += 1;
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      if (createdCount > 0) {
+        toast.success(
+          `Đã tạo nhanh ${createdCount} khung giờ mẫu hôm nay${
+            skippedCount > 0 ? ` (bỏ qua ${skippedCount} khung trùng)` : ''
+          }!`
+        );
+        onChanged();
+      } else {
+        toast.info('Các khung giờ mẫu sắp tới đã tồn tại sẵn trong lịch hôm nay.');
+      }
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setCreatingBatch(false);
     }
   };
 
@@ -162,6 +228,18 @@ export default function SlotsTab({ slots = [], onChanged }) {
           >
             <Plus className="h-4 w-4" />
             <span>{creating ? 'Đang tạo...' : 'Thêm khung giờ nhận hàng'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={creatingBatch}
+            onClick={handleQuickCreateTemplates}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-eco-200 bg-eco-50 py-2.5 text-xs font-extrabold text-eco-800 transition hover:bg-eco-100 disabled:opacity-50"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>
+              {creatingBatch ? 'Đang tạo khung giờ mẫu...' : 'Tạo nhanh 2 khung giờ mẫu hôm nay'}
+            </span>
           </button>
         </form>
       </div>

@@ -31,6 +31,60 @@ async function createCustomer({ email, password_hash, full_name, phone }) {
   return findUserById(result.insertId);
 }
 
+async function createMerchantWithStoreInTx(conn, { user, store }) {
+  const [userRes] = await conn.query(
+    `INSERT INTO users (email, password_hash, full_name, phone, role, status)
+     VALUES (?, ?, ?, ?, 'MERCHANT', 'ACTIVE')`,
+    [user.email, user.password_hash, user.full_name, user.phone]
+  );
+  const userId = Number(userRes.insertId);
+
+  const [storeRes] = await conn.query(
+    `INSERT INTO stores (
+       owner_user_id, store_name, address, latitude, longitude,
+       open_time, close_time, cut_off_minutes, approval_status, license_url
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL', ?)`,
+    [
+      userId,
+      store.store_name,
+      store.address,
+      store.latitude,
+      store.longitude,
+      store.open_time,
+      store.close_time,
+      store.cut_off_minutes,
+      store.license_url,
+    ]
+  );
+  const storeId = Number(storeRes.insertId);
+
+  const [userRows] = await conn.query(
+    `SELECT id, email, password_hash, full_name, phone, role, penalty_until, status, created_at, updated_at
+     FROM users WHERE id = ? LIMIT 1`,
+    [userId]
+  );
+  const [storeRows] = await conn.query(
+    `SELECT id, owner_user_id, store_name, address, latitude, longitude,
+            open_time, close_time, cut_off_minutes, approval_status, license_url, created_at
+     FROM stores WHERE id = ? LIMIT 1`,
+    [storeId]
+  );
+
+  return {
+    user: userRows[0],
+    store: storeRows[0],
+  };
+}
+
+async function updateUserProfile(userId, { full_name, phone }) {
+  await query('UPDATE users SET full_name = ?, phone = ? WHERE id = ?', [full_name, phone, userId]);
+  return findUserById(userId);
+}
+
+async function updateUserPasswordHash(userId, password_hash) {
+  await query('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash, userId]);
+}
+
 async function findStoreByOwnerUserId(ownerUserId) {
   const rows = await query(
     `SELECT id, owner_user_id, store_name, address, latitude, longitude,
@@ -82,6 +136,9 @@ module.exports = {
   findUserByEmail,
   findUserById,
   createCustomer,
+  createMerchantWithStoreInTx,
+  updateUserProfile,
+  updateUserPasswordHash,
   findStoreByOwnerUserId,
   getUserStats,
 };

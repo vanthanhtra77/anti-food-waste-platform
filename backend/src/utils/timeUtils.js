@@ -130,6 +130,43 @@ function calculateClockSkewMs(clientTimestampMs) {
   return Date.now() - Number(clientTimestampMs);
 }
 
+/**
+ * Fill a gapless N-day trend series in fixed GMT+7 timezone from SQL grouped rows.
+ *
+ * @param {Array<object>} rows - rows with `trend_date` ('YYYY-MM-DD')
+ * @param {number} [days=7]
+ * @param {Date|string|number} [referenceDate=new Date()]
+ */
+function buildDailyTrendWindow(rows = [], days = 7, referenceDate = new Date()) {
+  const safeDays = Math.max(1, Math.min(31, Number(days) || 7));
+  const rowByDate = new Map();
+  for (const r of rows || []) {
+    if (!r || !r.trend_date) continue;
+    const key = String(r.trend_date).slice(0, 10);
+    rowByDate.set(key, r);
+  }
+
+  const refDate = toDate(referenceDate);
+  const series = [];
+  for (let offset = safeDays - 1; offset >= 0; offset -= 1) {
+    const dayDate = addDays(refDate, -offset);
+    const dateKey = formatMySQLDate(dayDate);
+    const parts = toVnParts(dayDate);
+    const matched = rowByDate.get(dateKey);
+    const savedKg = Number(Number(matched?.saved_kg || 0).toFixed(2));
+    series.push({
+      date: dateKey,
+      label: `${parts.day}/${parts.month}`,
+      completed_orders: Number(matched?.completed_orders || 0),
+      free_rescue_orders: Number(matched?.free_rescue_orders || 0),
+      saved_kg: savedKg,
+      co2_saved_kg: Number((savedKg * 2.5).toFixed(2)),
+      cod_revenue: Number(Number(matched?.cod_revenue || 0).toFixed(2)),
+    });
+  }
+  return series;
+}
+
 module.exports = {
   formatMySQLDateTime,
   formatMySQLDate,
@@ -141,4 +178,5 @@ module.exports = {
   addDays,
   getServerClockInfo,
   calculateClockSkewMs,
+  buildDailyTrendWindow,
 };

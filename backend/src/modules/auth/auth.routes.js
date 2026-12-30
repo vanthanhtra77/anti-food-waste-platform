@@ -5,6 +5,7 @@ const { loginRateLimiter, registerRateLimiter } = require('../../middlewares/rat
 const router = express.Router();
 
 router.post('/register', registerRateLimiter, authController.register);
+router.post('/register-merchant', registerRateLimiter, authController.registerMerchant);
 router.post('/login', loginRateLimiter, authController.login);
 router.post('/refresh', authController.refresh);
 router.post('/logout', authController.logout);

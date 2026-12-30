@@ -440,9 +440,88 @@ async function deleteSlotInTx(conn, slotId) {
   await conn.query('DELETE FROM pickup_slots WHERE id = ?', [slotId]);
 }
 
+async function updateStoreById(storeId, data) {
+  await query(
+    `UPDATE stores
+     SET store_name = ?,
+         address = ?,
+         latitude = ?,
+         longitude = ?,
+         open_time = ?,
+         close_time = ?,
+         cut_off_minutes = ?,
+         license_url = ?
+     WHERE id = ?`,
+    [
+      data.store_name,
+      data.address,
+      data.latitude,
+      data.longitude,
+      data.open_time,
+      data.close_time,
+      data.cut_off_minutes,
+      data.license_url,
+      storeId,
+    ]
+  );
+  const rows = await query(
+    `SELECT id, owner_user_id, store_name, address, latitude, longitude,
+            open_time, close_time, cut_off_minutes, approval_status, license_url, created_at
+     FROM stores WHERE id = ? LIMIT 1`,
+    [storeId]
+  );
+  return rows[0] || null;
+}
+
+async function getStoreDailyTrends(storeId, days = 7) {
+  const safeDays = Math.max(1, Math.min(31, Number(days) || 7));
+  const sql = `
+    SELECT
+      DATE_FORMAT(COALESCE(completed_at, created_at), '%Y-%m-%d') AS trend_date,
+      COUNT(*) AS completed_orders,
+      COALESCE(SUM(CASE WHEN total_amount = 0 THEN 1 ELSE 0 END), 0) AS free_rescue_orders,
+      COALESCE(SUM(order_saved_kg), 0) AS saved_kg,
+      COALESCE(SUM(CASE WHEN payment_status = 'PAID_AT_STORE' THEN total_amount ELSE 0 END), 0) AS cod_revenue
+    FROM orders
+    WHERE store_id = ?
+      AND order_status = 'COMPLETED'
+      AND DATE(COALESCE(completed_at, created_at)) >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+    GROUP BY DATE_FORMAT(COALESCE(completed_at, created_at), '%Y-%m-%d')
+    ORDER BY trend_date ASC
+  `;
+  return query(sql, [storeId, safeDays - 1]);
+}
+
+async function findVisibleReviewsByStoreId(storeId) {
+  const sql = `
+    SELECT
+      r.id,
+      r.order_id,
+      o.order_code,
+      r.customer_id,
+      u.full_name AS customer_name,
+      r.store_id,
+      o.product_id,
+      p.name AS product_name,
+      r.rating,
+      r.comment,
+      r.status,
+      r.created_at
+    FROM reviews r
+    INNER JOIN users u ON u.id = r.customer_id
+    INNER JOIN orders o ON o.id = r.order_id
+    INNER JOIN products p ON p.id = o.product_id
+    WHERE r.store_id = ?
+      AND r.status = 'VISIBLE'
+    ORDER BY r.created_at DESC, r.id DESC
+  `;
+  return query(sql, [storeId]);
+}
+
 module.exports = {
   getDbNow,
   findStoreByOwnerUserId,
+  updateStoreById,
   getStoreOrderKpis,
   getStoreProductKpis,
   findProductsByStoreId,
@@ -465,4 +544,6 @@ module.exports = {
   lockSlotById,
   countOrdersReferencingSlot,
   deleteSlotInTx,
+  getStoreDailyTrends,
+  findVisibleReviewsByStoreId,
 };

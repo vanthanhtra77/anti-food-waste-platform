@@ -155,6 +155,10 @@ export const authApi = {
     const res = await api.post('/auth/register', payload);
     return unwrapPayload(res.data);
   },
+  async registerMerchant(payload) {
+    const res = await api.post('/auth/register-merchant', payload);
+    return unwrapPayload(res.data);
+  },
   async logout() {
     const res = await api.post('/auth/logout');
     return unwrapPayload(res.data);
@@ -171,6 +175,23 @@ export const authApi = {
       total_saved_kg: Number(data?.total_saved_kg ?? data?.total_food_saved_kg ?? 0),
       is_locked: Boolean(data?.is_locked || data?.is_penalty_active),
     };
+  },
+  async updateProfile(payload) {
+    const res = await api.patch('/users/me', payload);
+    const data = unwrapPayload(res.data);
+    return {
+      ...data,
+      active_pending_orders: Number(
+        data?.active_pending_orders ?? data?.active_pending_orders_count ?? 0
+      ),
+      active_violations_30d: Number(data?.active_violations_30d ?? 0),
+      total_saved_kg: Number(data?.total_saved_kg ?? data?.total_food_saved_kg ?? 0),
+      is_locked: Boolean(data?.is_locked || data?.is_penalty_active),
+    };
+  },
+  async changePassword(payload) {
+    const res = await api.patch('/users/me/password', payload);
+    return unwrapPayload(res.data);
   },
 };
 
@@ -304,6 +325,10 @@ export const merchantApi = {
     const res = await api.get('/merchant/dashboard');
     return unwrapPayload(res.data);
   },
+  async updateStore(payload) {
+    const res = await api.put('/merchant/store', payload);
+    return unwrapPayload(res.data);
+  },
   async getOrders(status = '') {
     const res = await api.get('/merchant/orders', {
       params: status ? { status } : {},
@@ -362,6 +387,19 @@ export const merchantApi = {
     const res = await api.delete(`/merchant/slots/${id}`);
     return unwrapPayload(res.data);
   },
+  async getReviews() {
+    const res = await api.get('/merchant/reviews');
+    const data = unwrapPayload(res.data);
+    return {
+      items: Array.isArray(data?.items) ? data.items : [],
+      review_count: Number(data?.review_count ?? data?.count ?? 0),
+      avg_rating:
+        data?.avg_rating !== null && data?.avg_rating !== undefined
+          ? Number(data.avg_rating)
+          : null,
+      rating_distribution: data?.rating_distribution || { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+    };
+  },
 };
 
 // =============================================================================
@@ -414,5 +452,64 @@ export const adminApi = {
       waived_reason,
     });
     return unwrapPayload(res.data);
+  },
+  async getReviews(status = '') {
+    const res = await api.get('/admin/reviews', {
+      params: status ? { status } : {},
+    });
+    const data = unwrapPayload(res.data);
+    return Array.isArray(data) ? data : data?.items || [];
+  },
+  async updateReviewStatus(id, status) {
+    const res = await api.patch(`/admin/reviews/${id}/status`, { status });
+    return unwrapPayload(res.data);
+  },
+  async getUsers(params = {}) {
+    const cleanParams = {};
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== '' && v !== null && v !== undefined) {
+        cleanParams[k] = v;
+      }
+    });
+    const res = await api.get('/admin/users', { params: cleanParams });
+    const data = unwrapPayload(res.data);
+    return Array.isArray(data) ? data : data?.items || [];
+  },
+  async updateUserStatus(id, status) {
+    const res = await api.patch(`/admin/users/${id}/status`, { status });
+    return unwrapPayload(res.data);
+  },
+};
+
+// =============================================================================
+// 6. ECOBOT GROUNDED AI ASSISTANT
+// =============================================================================
+export const assistantApi = {
+  async getSuggestions() {
+    const res = await api.get('/assistant/suggestions');
+    return unwrapPayload(res.data);
+  },
+  async chat({ message, history = [], context = {}, session_filters = null }) {
+    const res = await api.post('/assistant/chat', {
+      message,
+      history,
+      context,
+      session_filters,
+    });
+    const data = unwrapPayload(res.data);
+    return {
+      ...data,
+      recommended_products: Array.isArray(data?.recommended_products)
+        ? data.recommended_products.map(normalizeProduct)
+        : [],
+      customer_pending_orders: Array.isArray(data?.customer_pending_orders)
+        ? data.customer_pending_orders.map(normalizeOrder)
+        : [],
+      merchant_urgent_products: Array.isArray(data?.merchant_urgent_products)
+        ? data.merchant_urgent_products
+        : [],
+      admin_actions: Array.isArray(data?.admin_actions) ? data.admin_actions : [],
+      quick_replies: Array.isArray(data?.quick_replies) ? data.quick_replies : [],
+    };
   },
 };

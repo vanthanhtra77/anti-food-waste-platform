@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import Navbar from './components/Navbar';
+import EcoBotWidget from './components/assistant/EcoBotWidget';
 import AuthPage from './pages/AuthPage';
 import DiscoveryPage from './pages/DiscoveryPage';
 import MyOrdersPage from './pages/MyOrdersPage';
@@ -68,12 +69,13 @@ function AppRoutes() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-      <footer className="mt-10 border-t border-slate-200 bg-white py-5 text-center text-xs text-slate-500">
+      <footer className="mt-10 border-t border-slate-200 bg-white py-5 pb-20 text-center text-xs text-slate-500 sm:pb-5">
         <p>
           <strong>EcoRescue · TP. Quy Nhơn</strong> — Nền tảng bán và giải cứu thực phẩm cận hạn ·
           Chung tay giảm lãng phí thực phẩm mỗi ngày
         </p>
       </footer>
+      <EcoBotWidget />
     </div>
   );
 }

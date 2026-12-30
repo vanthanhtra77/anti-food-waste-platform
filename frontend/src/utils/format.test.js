@@ -20,10 +20,13 @@ import {
   getExpiryUrgency,
   evaluateCancellationPenalty,
   computeLiveRescuePricing,
+  FALLBACK_FOOD_IMAGE_DATA_URI,
   getProductImage,
+  handleFoodImageError,
   ORDER_STATUS_META,
   STORE_APPROVAL_META,
 } from './format.js';
+import { buildCsvContent, escapeCsvCell } from './exportCsv.js';
 
 const originalDateNow = Date.now;
 
@@ -182,6 +185,28 @@ describe('Unit Tests — frontend/src/utils/format.js', () => {
       getProductImage({ name: 'Món Đặc Biệt Không Trùng Từ Khóa' }).includes('1504674900247')
     );
 
+    // Offline inline SVG fallback & anti-loop onError handler
+    assert.ok(FALLBACK_FOOD_IMAGE_DATA_URI.startsWith('data:image/svg+xml;charset=utf-8,'));
+    let srcSetCount = 0;
+    let currentSrc = 'https://images.unsplash.com/broken.jpg';
+    const fakeImg = {
+      onerror: () => {},
+      get src() {
+        return currentSrc;
+      },
+      set src(val) {
+        srcSetCount += 1;
+        currentSrc = val;
+      },
+    };
+    handleFoodImageError({ currentTarget: fakeImg });
+    assert.equal(fakeImg.onerror, null);
+    assert.equal(fakeImg.src, FALLBACK_FOOD_IMAGE_DATA_URI);
+    assert.equal(srcSetCount, 1);
+    handleFoodImageError({ currentTarget: fakeImg });
+    assert.equal(srcSetCount, 1, 'Không gán lặp lại src khi đã là ảnh SVG fallback');
+    handleFoodImageError(null);
+
     // Status metadata presence
     assert.ok(
       ORDER_STATUS_META.PENDING && ORDER_STATUS_META.CANCELLED_LATE && ORDER_STATUS_META.EXPIRED
@@ -291,11 +316,49 @@ describe('Unit Tests — frontend/src/utils/format.js', () => {
     assert.ok(lowPrice.effective_price <= 1900, 'Giá giảm động không bao giờ vượt discount_price');
     assert.equal(lowPrice.effective_price, 1000);
 
+    // Exact 1,000đ boundary matches backend rescuePricing.js (minimum 1,000đ floor)
+    const exact1000 = computeLiveRescuePricing(
+      makeProduct({
+        original_price: 5000,
+        discount_price: 1000,
+        expiry_time: new Date(nowMs + 45 * 60000).toISOString(),
+      }),
+      nowMs
+    );
+    assert.equal(exact1000.effective_price, 1000);
+    assert.equal(exact1000.extra_markdown_percent, 0);
+
+    // Sub-1,000đ price (500đ) floors cleanly to 400đ at -20% matching backend
+    const small500 = computeLiveRescuePricing(
+      makeProduct({
+        original_price: 2000,
+        discount_price: 500,
+        expiry_time: new Date(nowMs + 120 * 60000).toISOString(),
+      }),
+      nowMs
+    );
+    assert.equal(small500.effective_price, 400);
+    assert.equal(small500.extra_markdown_percent, 20);
+
     // Expired product: remaining_seconds === 0
     const expired = computeLiveRescuePricing(
       makeProduct({ expiry_time: new Date(nowMs - 5000).toISOString() }),
       nowMs
     );
     assert.equal(expired.remaining_seconds, 0);
+  });
+
+  it('TC-UT-29: Xuất dữ liệu CSV có UTF-8 BOM, escape dấu phẩy/ngoặc kép và chống formula injection', () => {
+    assert.equal(escapeCsvCell(null), '');
+    assert.equal(escapeCsvCell('Bánh mì, giòn'), '"Bánh mì, giòn"');
+    assert.equal(escapeCsvCell('Tên "Đặc biệt"'), '"Tên ""Đặc biệt"""');
+    assert.equal(escapeCsvCell('=SUM(A1:A2)'), "'=SUM(A1:A2)");
+
+    const csv = buildCsvContent(
+      ['Mã đơn', 'Tên món', 'Số tiền'],
+      [['ORD-001', 'Bánh mì, Bơ Pháp', 15000]]
+    );
+    assert.ok(csv.startsWith('\uFEFF'), 'CSV phải bắt đầu bằng UTF-8 BOM cho Excel tiếng Việt');
+    assert.ok(csv.includes('ORD-001,"Bánh mì, Bơ Pháp",15000'));
   });
 });

@@ -197,5 +197,6 @@ safeMount(router, '/merchant', '../modules/merchant/merchant.routes');
 safeMount(router, '/admin', '../modules/admin/admin.routes');
 safeMount(router, '/categories', '../modules/categories/categories.routes');
 safeMount(router, '/reviews', '../modules/reviews/reviews.routes');
+safeMount(router, '/assistant', '../modules/assistant/assistant.routes');
 
 module.exports = router;

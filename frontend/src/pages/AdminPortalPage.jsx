@@ -4,15 +4,20 @@ import {
   CheckCircle2,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   FolderKanban,
   Leaf,
   Lock,
   MapPin,
+  MessageSquareText,
   Plus,
   Recycle,
   RefreshCw,
+  Search,
   ShieldAlert,
   ShieldCheck,
+  Star,
   Store,
   Trash2,
   Unlock,
@@ -22,9 +27,12 @@ import {
 } from 'lucide-react';
 import { adminApi } from '../api/endpoints';
 import { useToast } from '../context/ToastContext';
+import RescueTrendCharts from '../components/analytics/RescueTrendCharts';
+import { downloadCsv } from '../utils/exportCsv';
 import {
   formatCurrency,
   formatDateTimeVN,
+  formatRoleLabel,
   formatWeightKg,
   getServerNowMs,
   parseDateMs,
@@ -42,7 +50,15 @@ const ADMIN_TABS = [
   { id: 'stores', label: 'Kiểm duyệt Cửa hàng', Icon: Store },
   { id: 'categories', label: 'Quản lý Danh mục', Icon: FolderKanban },
   { id: 'penalties', label: 'Khiếu nại & Miễn giảm phạt', Icon: ShieldAlert },
+  { id: 'reviews', label: 'Kiểm duyệt Đánh giá', Icon: MessageSquareText },
+  { id: 'users', label: 'Quản lý Tài khoản', Icon: Users },
 ];
+
+const REVIEW_FILTER_LABELS = {
+  ALL: 'Tất cả',
+  VISIBLE: 'Đang hiển thị',
+  HIDDEN_BY_ADMIN: 'Đã ẩn',
+};
 
 const PENALTY_FILTER_LABELS = {
   ALL: 'Tất cả',
@@ -86,9 +102,14 @@ export default function AdminPortalPage() {
   const [stores, setStores] = useState([]);
   const [categories, setCategories] = useState([]);
   const [penalties, setPenalties] = useState([]);
+  const [reviews, setReviews] = useState([]);
+  const [usersList, setUsersList] = useState([]);
 
   const [storeFilter, setStoreFilter] = useState('ALL');
   const [penaltyFilter, setPenaltyFilter] = useState('ALL');
+  const [reviewFilter, setReviewFilter] = useState('ALL');
+  const [userRoleFilter, setUserRoleFilter] = useState('ALL');
+  const [userSearch, setUserSearch] = useState('');
 
   // Category Form State
   const [catForm, setCatForm] = useState({ id: null, name: '', description: '', is_active: true });
@@ -118,16 +139,20 @@ export default function AdminPortalPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [dashRes, storesRes, catsRes, penRes] = await Promise.all([
+      const [dashRes, storesRes, catsRes, penRes, revRes, usrRes] = await Promise.all([
         adminApi.getDashboard(),
         adminApi.getStores(),
         adminApi.getCategories(),
         adminApi.getPenalties(),
+        adminApi.getReviews().catch(() => []),
+        adminApi.getUsers().catch(() => []),
       ]);
       setDashboard(dashRes);
       setStores(storesRes || []);
       setCategories(catsRes || []);
       setPenalties(penRes || []);
+      setReviews(revRes || []);
+      setUsersList(usrRes || []);
     } catch (err) {
       toast.error(err);
     } finally {
@@ -138,6 +163,30 @@ export default function AdminPortalPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  // Support deep-link ?tab= and EcoBot quick navigation events across Admin tabs
+  useEffect(() => {
+    const validTabIds = new Set(ADMIN_TABS.map((t) => t.id));
+    const applyTabNavigation = (tabId) => {
+      if (!validTabIds.has(tabId)) return;
+      setActiveTab(tabId);
+      if (tabId === 'stores') setStoreFilter('PENDING_APPROVAL');
+      if (tabId === 'penalties') setPenaltyFilter('ACTIVE');
+    };
+
+    const params = new URLSearchParams(window.location.search);
+    const initialTab = params.get('tab');
+    if (initialTab && validTabIds.has(initialTab)) {
+      applyTabNavigation(initialTab);
+    }
+
+    const handleAdminTabEvent = (e) => {
+      const targetTab = e?.detail?.tab;
+      if (targetTab) applyTabNavigation(targetTab);
+    };
+    window.addEventListener('ecorescue:admin-tab', handleAdminTabEvent);
+    return () => window.removeEventListener('ecorescue:admin-tab', handleAdminTabEvent);
+  }, []);
 
   const pendingStoresCount = useMemo(
     () => stores.filter((s) => s.approval_status === 'PENDING_APPROVAL').length,
@@ -158,6 +207,30 @@ export default function AdminPortalPage() {
     if (penaltyFilter === 'ALL') return penalties;
     return penalties.filter((p) => p.status === penaltyFilter);
   }, [penalties, penaltyFilter]);
+
+  const filteredReviews = useMemo(() => {
+    if (reviewFilter === 'ALL') return reviews;
+    return reviews.filter((r) => r.status === reviewFilter);
+  }, [reviews, reviewFilter]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return usersList.filter((u) => {
+      if (userRoleFilter !== 'ALL' && u.role !== userRoleFilter) return false;
+      if (!q) return true;
+      return (
+        String(u.full_name || '')
+          .toLowerCase()
+          .includes(q) ||
+        String(u.email || '')
+          .toLowerCase()
+          .includes(q) ||
+        String(u.phone || '')
+          .toLowerCase()
+          .includes(q)
+      );
+    });
+  }, [usersList, userRoleFilter, userSearch]);
 
   const requestStoreStatusConfirm = (store, nextStatus) => {
     const statusLabel = STORE_APPROVAL_META[nextStatus]?.label || nextStatus;
@@ -197,6 +270,38 @@ export default function AdminPortalPage() {
     });
   };
 
+  const requestReviewStatusConfirm = (review, nextStatus) => {
+    const isHiding = nextStatus === 'HIDDEN_BY_ADMIN';
+    setConfirmAction({
+      type: 'review-status',
+      key: `review-${review.id}`,
+      review,
+      nextStatus,
+      isDestructive: isHiding,
+      title: isHiding ? 'Xác nhận ẩn đánh giá' : 'Xác nhận khôi phục đánh giá',
+      description: isHiding
+        ? `Đánh giá #${review.id} của "${review.customer_name}" cho đơn ${review.order_code} sẽ bị ẩn khỏi cửa hàng và không còn tính vào điểm trung bình.`
+        : `Đánh giá #${review.id} của "${review.customer_name}" sẽ được hiển thị trở lại công khai cho cửa hàng "${review.store_name}".`,
+      confirmLabel: isHiding ? 'Xác nhận ẩn' : 'Khôi phục hiển thị',
+    });
+  };
+
+  const requestUserStatusConfirm = (targetUser, nextStatus) => {
+    const isLocking = nextStatus === 'LOCKED';
+    setConfirmAction({
+      type: 'user-status',
+      key: `user-${targetUser.id}`,
+      targetUser,
+      nextStatus,
+      isDestructive: isLocking,
+      title: isLocking ? 'Xác nhận khóa tài khoản' : 'Xác nhận mở khóa tài khoản',
+      description: isLocking
+        ? `Tài khoản "${targetUser.full_name}" (${targetUser.email}) sẽ bị khóa đăng nhập ngay lập tức cho tới khi quản trị viên mở khóa lại.`
+        : `Tài khoản "${targetUser.full_name}" (${targetUser.email}) sẽ được khôi phục quyền đăng nhập bình thường.`,
+      confirmLabel: isLocking ? 'Xác nhận khóa' : 'Xác nhận mở khóa',
+    });
+  };
+
   const handleExecuteConfirmAction = async () => {
     if (!confirmAction) return;
     setBusyId(confirmAction.key);
@@ -212,6 +317,22 @@ export default function AdminPortalPage() {
         const { cat } = confirmAction;
         await adminApi.deleteCategory(cat.id);
         toast.success(`Đã xóa / tạm ẩn danh mục "${cat.name}".`);
+      } else if (confirmAction.type === 'review-status') {
+        const { review, nextStatus } = confirmAction;
+        await adminApi.updateReviewStatus(review.id, nextStatus);
+        toast.success(
+          nextStatus === 'HIDDEN_BY_ADMIN'
+            ? `Đã ẩn đánh giá #${review.id} khỏi hiển thị công khai.`
+            : `Đã khôi phục hiển thị đánh giá #${review.id}.`
+        );
+      } else if (confirmAction.type === 'user-status') {
+        const { targetUser, nextStatus } = confirmAction;
+        await adminApi.updateUserStatus(targetUser.id, nextStatus);
+        toast.success(
+          nextStatus === 'LOCKED'
+            ? `Đã khóa tài khoản "${targetUser.full_name}".`
+            : `Đã mở khóa tài khoản "${targetUser.full_name}".`
+        );
       }
       setConfirmAction(null);
       await loadAll();
@@ -307,6 +428,40 @@ export default function AdminPortalPage() {
         ? Math.round((totalSoldStock / (totalSoldStock + totalExpiredStock)) * 1000) / 10
         : 0;
   const zeroWasteRateLabel = `${zeroWasteRate.toFixed(1).replace(/\.0$/, '')}%`;
+
+  const handleExportAdminCsv = () => {
+    const headers = [
+      'ID Cửa hàng',
+      'Tên cửa hàng',
+      'Địa chỉ',
+      'Chủ sở hữu',
+      'Email',
+      'Trạng thái duyệt',
+      'Đơn hoàn tất',
+      'Thực phẩm cứu (kg)',
+      'CO2e giảm (kg)',
+      'Doanh thu thu hồi (VNĐ)',
+      'Điểm đánh giá TB',
+    ];
+    const rows = stores.map((s) => {
+      const savedKg = Number(s.stats?.total_saved_kg ?? 0);
+      return [
+        s.id,
+        s.store_name,
+        s.address || '',
+        s.owner_name || '',
+        s.owner_email || '',
+        STORE_APPROVAL_META[s.approval_status]?.label || s.approval_status,
+        Number(s.stats?.completed_orders ?? 0),
+        savedKg.toFixed(2),
+        (savedKg * 2.5).toFixed(2),
+        Number(s.stats?.total_cod_revenue ?? 0),
+        s.stats?.avg_rating ?? '',
+      ];
+    });
+    downloadCsv('ecorescue-quynhon-bao-cao-cua-hang.csv', headers, rows);
+    toast.success(`Đã xuất báo cáo CSV tổng hợp ${rows.length} cửa hàng đối tác tại Quy Nhơn.`);
+  };
 
   if (!dashboard && loading) {
     return (
@@ -436,6 +591,16 @@ export default function AdminPortalPage() {
           </div>
         )}
       </section>
+
+      {/* Platform 7-Day Trend Charts & Category Breakdown */}
+      <RescueTrendCharts
+        title="Biểu đồ tác động giải cứu 7 ngày toàn TP. Quy Nhơn"
+        subtitle="Tổng hợp khối lượng cứu, CO₂e ngăn phát thải, doanh thu thu hồi và đóng góp theo ngành hàng"
+        dailyTrends={dashboard?.daily_trends || []}
+        categoryBreakdown={dashboard?.category_breakdown || []}
+        onExportCsv={handleExportAdminCsv}
+        exportLabel="Xuất CSV toàn sàn"
+      />
 
       {/* Admin Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
@@ -922,6 +1087,287 @@ export default function AdminPortalPage() {
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-slate-500">
                       Không có bản ghi vi phạm nào trong bộ lọc này.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: REVIEWS MODERATION */}
+      {activeTab === 'reviews' && (
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                Kiểm duyệt Đánh giá & Nhận xét Khách hàng
+              </h2>
+              <p className="text-xs text-slate-500">
+                Quản trị viên có thể ẩn các đánh giá vi phạm chuẩn mực hoặc khôi phục lại hiển thị
+                công khai.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {['ALL', 'VISIBLE', 'HIDDEN_BY_ADMIN'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setReviewFilter(st)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    reviewFilter === st
+                      ? 'bg-eco-700 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {REVIEW_FILTER_LABELS[st] || st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[840px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                  <th className="px-3 py-3">Khách hàng & Đơn hàng</th>
+                  <th className="px-3 py-3">Cửa hàng & Sản phẩm</th>
+                  <th className="px-3 py-3">Đánh giá & Nhận xét</th>
+                  <th className="px-3 py-3">Trạng thái</th>
+                  <th className="px-3 py-3 text-right">Kiểm duyệt</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredReviews.map((rev) => {
+                  const isVisible = rev.status === 'VISIBLE';
+                  return (
+                    <tr key={rev.id} className="hover:bg-slate-50/70">
+                      <td className="px-3 py-3.5 align-top">
+                        <div className="font-extrabold text-slate-900">{rev.customer_name}</div>
+                        <div className="text-[11px] text-slate-500">{rev.customer_email || ''}</div>
+                        <div className="mt-1 font-mono text-[11px] font-bold text-slate-700">
+                          {rev.order_code}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3.5 align-top">
+                        <div className="font-bold text-slate-800">{rev.store_name}</div>
+                        <div className="mt-0.5 text-[11px] text-slate-500">{rev.product_name}</div>
+                        <div className="mt-0.5 text-[10px] text-slate-400">
+                          {formatDateTimeVN(rev.created_at)}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3.5 align-top max-w-sm">
+                        <div className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-700">
+                          <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                          <span>{rev.rating}/5</span>
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-slate-700">
+                          {rev.comment || (
+                            <span className="italic text-slate-400">Không có nhận xét chữ</span>
+                          )}
+                        </p>
+                      </td>
+                      <td className="px-3 py-3.5 align-top">
+                        <span
+                          className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                            isVisible
+                              ? 'border-eco-200 bg-eco-50 text-eco-800'
+                              : 'border-slate-300 bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {isVisible ? 'Đang hiển thị' : 'Đã ẩn bởi Quản trị'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3.5 align-top text-right">
+                        {isVisible ? (
+                          <button
+                            type="button"
+                            disabled={busyId === `review-${rev.id}`}
+                            onClick={() => requestReviewStatusConfirm(rev, 'HIDDEN_BY_ADMIN')}
+                            className="inline-flex items-center gap-1 rounded-xl border border-crimson-200 bg-crimson-50 px-3 py-1.5 text-[11px] font-bold text-crimson-700 hover:bg-crimson-100 disabled:opacity-50"
+                          >
+                            <EyeOff className="h-3.5 w-3.5" />
+                            <span>Ẩn đánh giá</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyId === `review-${rev.id}`}
+                            onClick={() => requestReviewStatusConfirm(rev, 'VISIBLE')}
+                            className="inline-flex items-center gap-1 rounded-xl bg-eco-700 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-eco-800 disabled:opacity-50"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Hiện lại</span>
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredReviews.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-slate-500">
+                      Không có đánh giá nào trong bộ lọc này.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: USER ACCOUNT MANAGEMENT */}
+      {activeTab === 'users' && (
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                Quản lý Tài khoản Thành viên ({filteredUsers.length})
+              </h2>
+              <p className="text-xs text-slate-500">
+                Tra cứu khách hàng, đối tác cửa hàng và thực hiện khóa / mở khóa tài khoản khi cần
+                thiết.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Tìm tên, email hoặc SĐT..."
+                  className="rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs focus:border-eco-600 focus:bg-white focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {['ALL', 'CUSTOMER', 'MERCHANT', 'ADMIN'].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setUserRoleFilter(r)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      userRoleFilter === r
+                        ? 'bg-eco-700 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {r === 'ALL' ? 'Tất cả' : formatRoleLabel(r)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                  <th className="px-3 py-3">Thành viên</th>
+                  <th className="px-3 py-3">Vai trò & Cửa hàng</th>
+                  <th className="px-3 py-3">Hoạt động / Vi phạm 30 ngày</th>
+                  <th className="px-3 py-3">Trạng thái</th>
+                  <th className="px-3 py-3 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredUsers.map((u) => {
+                  const isAccountLocked = u.status === 'LOCKED';
+                  const isAdminRole = u.role === 'ADMIN';
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50/70">
+                      <td className="px-3 py-3.5 align-top">
+                        <div className="font-extrabold text-slate-900">
+                          #{u.id} · {u.full_name}
+                        </div>
+                        <div className="text-[11px] text-slate-500">{u.email}</div>
+                        <div className="text-[11px] text-slate-400">{u.phone}</div>
+                      </td>
+                      <td className="px-3 py-3.5 align-top">
+                        <span className="inline-block rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-700">
+                          {formatRoleLabel(u.role)}
+                        </span>
+                        {u.store_name && (
+                          <div className="mt-1 text-[11px] font-semibold text-eco-800">
+                            {u.store_name}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-3.5 align-top">
+                        {u.role === 'CUSTOMER' ? (
+                          <>
+                            <div className="font-semibold text-slate-700">
+                              {u.completed_orders} đơn hoàn tất · {formatWeightKg(u.total_saved_kg)}
+                            </div>
+                            <div
+                              className={`mt-0.5 text-[11px] font-bold ${
+                                u.active_violations_30d >= 3
+                                  ? 'text-crimson-600'
+                                  : u.active_violations_30d > 0
+                                    ? 'text-amber-700'
+                                    : 'text-slate-400'
+                              }`}
+                            >
+                              Vi phạm 30 ngày: {u.active_violations_30d}/3
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">
+                            Tham gia: {formatDateTimeVN(u.created_at)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3.5 align-top">
+                        <span
+                          className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                            isAccountLocked
+                              ? 'border-crimson-200 bg-crimson-50 text-crimson-700'
+                              : u.is_penalty_active
+                                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                : 'border-eco-200 bg-eco-50 text-eco-800'
+                          }`}
+                        >
+                          {isAccountLocked
+                            ? 'Bị khóa tài khoản'
+                            : u.is_penalty_active
+                              ? 'Tạm hạn chế đặt giữ'
+                              : 'Đang hoạt động'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3.5 align-top text-right">
+                        {isAdminRole ? (
+                          <span className="text-[11px] text-slate-400">Quản trị hệ thống</span>
+                        ) : isAccountLocked ? (
+                          <button
+                            type="button"
+                            disabled={busyId === `user-${u.id}`}
+                            onClick={() => requestUserStatusConfirm(u, 'ACTIVE')}
+                            className="inline-flex items-center gap-1 rounded-xl bg-eco-700 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-eco-800 disabled:opacity-50"
+                          >
+                            <Unlock className="h-3.5 w-3.5" />
+                            <span>Mở khóa</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyId === `user-${u.id}`}
+                            onClick={() => requestUserStatusConfirm(u, 'LOCKED')}
+                            className="inline-flex items-center gap-1 rounded-xl border border-crimson-200 bg-crimson-50 px-3 py-1.5 text-[11px] font-bold text-crimson-700 hover:bg-crimson-100 disabled:opacity-50"
+                          >
+                            <Lock className="h-3.5 w-3.5" />
+                            <span>Khóa tài khoản</span>
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredUsers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-slate-500">
+                      Không tìm thấy tài khoản nào phù hợp.
                     </td>
                   </tr>
                 )}

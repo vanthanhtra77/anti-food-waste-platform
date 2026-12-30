@@ -58,6 +58,9 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       METRICS_ENABLED: ${METRICS_ENABLED:-true}
       WORKER_ENABLED: "false"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      ASSISTANT_TIMEOUT_MS: ${ASSISTANT_TIMEOUT_MS:-8000}
     ports:
       - "${BACKEND_PORT:-4000}:4000"
     healthcheck:

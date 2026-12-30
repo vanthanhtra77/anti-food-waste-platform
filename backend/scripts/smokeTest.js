@@ -4,6 +4,8 @@ const API_BASE_URL = (process.env.API_BASE_URL || 'http://127.0.0.1:4000/api/v1'
 );
 const FRONTEND_URL = process.env.FRONTEND_URL ? process.env.FRONTEND_URL.replace(/\/+$/, '') : null;
 const TIMEOUT_MS = Number(process.env.SMOKE_TIMEOUT_MS || 10000);
+const SMOKE_ADMIN_EMAIL = process.env.SMOKE_ADMIN_EMAIL || 'admin@antifoodwaste.vn';
+const SMOKE_ADMIN_PASSWORD = process.env.SMOKE_ADMIN_PASSWORD || 'Password@123';
 
 function assert(condition, message) {
   if (!condition) {
@@ -68,10 +70,33 @@ async function main() {
     })
   );
 
+  // Acquire an Admin Bearer token so /metrics passes both on loopback and behind Docker/Nginx reverse proxy
+  let adminAccessToken = null;
+  try {
+    const adminLoginRes = await fetchWithTimeout(`${API_BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: SMOKE_ADMIN_EMAIL,
+        password: SMOKE_ADMIN_PASSWORD,
+      }),
+    });
+    if (adminLoginRes.status === 200) {
+      const adminBody = await adminLoginRes.json();
+      adminAccessToken = adminBody?.data?.access_token || null;
+    }
+  } catch (_err) {
+    adminAccessToken = null;
+  }
+
+  const metricsHeaders = adminAccessToken ? { Authorization: `Bearer ${adminAccessToken}` } : {};
+
   // (2) GET /metrics (JSON)
   checks.push(
     await runCheck(2, 'GET /metrics (JSON observability snapshot)', async () => {
-      const res = await fetchWithTimeout(`${API_BASE_URL}/metrics`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/metrics`, {
+        headers: metricsHeaders,
+      });
       assert(res.status === 200, `Expected HTTP 200, got ${res.status}`);
       const body = await res.json();
       assert(
@@ -79,14 +104,17 @@ async function main() {
         'Missing http.total_requests'
       );
       assert(body.worker && typeof body.worker === 'object', 'Missing worker status object');
-      return `HTTP 200 | total_requests=${body.http.total_requests} | avg_ms=${body.http.latency_ms.avg} | worker_cycles=${body.worker.total_cycles}`;
+      const authMode = adminAccessToken ? 'admin-jwt' : 'loopback';
+      return `HTTP 200 (${authMode}) | total_requests=${body.http.total_requests} | avg_ms=${body.http.latency_ms.avg} | worker_cycles=${body.worker.total_cycles}`;
     })
   );
 
   // (3) GET /metrics?format=prometheus
   checks.push(
     await runCheck(3, 'GET /metrics?format=prometheus (Prometheus text)', async () => {
-      const res = await fetchWithTimeout(`${API_BASE_URL}/metrics?format=prometheus`);
+      const res = await fetchWithTimeout(`${API_BASE_URL}/metrics?format=prometheus`, {
+        headers: metricsHeaders,
+      });
       assert(res.status === 200, `Expected HTTP 200, got ${res.status}`);
       const contentType = res.headers.get('content-type') || '';
       assert(contentType.includes('text/plain'), `Unexpected Content-Type: ${contentType}`);

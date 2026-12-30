@@ -107,7 +107,7 @@ export function ToastProvider({ children }) {
       {children}
       <div
         aria-live="polite"
-        className="fixed top-20 right-4 z-[100] flex w-full max-w-md flex-col gap-2.5 px-4 sm:px-0 pointer-events-none"
+        className="fixed top-20 inset-x-4 sm:left-auto sm:right-4 z-[100] flex sm:w-full sm:max-w-md flex-col gap-2.5 pointer-events-none"
       >
         {toasts.map((t) => {
           const styles = {

@@ -19,6 +19,23 @@ async function register(req, res, next) {
   }
 }
 
+async function registerMerchant(req, res, next) {
+  try {
+    const result = await authService.registerMerchant(req.body || {});
+    const { refresh_token, ...publicData } = result;
+
+    res.cookie(REFRESH_COOKIE_NAME, refresh_token, authService.getRefreshCookieOptions());
+
+    return res.status(201).json({
+      success: true,
+      message: 'Đăng ký hồ sơ đối tác cửa hàng thành công. Vui lòng chờ quản trị viên phê duyệt.',
+      data: publicData,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function login(req, res, next) {
   try {
     const result = await authService.login(req.body || {});
@@ -93,10 +110,39 @@ async function getMe(req, res, next) {
   }
 }
 
+async function updateMe(req, res, next) {
+  try {
+    const profile = await authService.updateProfile(req.user.id, req.body || {});
+    return res.status(200).json({
+      success: true,
+      message: 'Cập nhật thông tin tài khoản thành công.',
+      data: profile,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function changePassword(req, res, next) {
+  try {
+    const result = await authService.changePassword(req.user.id, req.body || {});
+    return res.status(200).json({
+      success: true,
+      message: 'Đổi mật khẩu thành công.',
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   register,
+  registerMerchant,
   login,
   refresh,
   logout,
   getMe,
+  updateMe,
+  changePassword,
 };

@@ -1,13 +1,22 @@
 const { withTransaction } = require('../../config/db');
 const adminRepository = require('./admin.repository');
-const { ERROR_CODES, badRequest, notFound, conflict } = require('../../utils/problemDetails');
-const { toIsoUtc, getServerClockInfo } = require('../../utils/timeUtils');
+const {
+  ERROR_CODES,
+  badRequest,
+  forbidden,
+  notFound,
+  conflict,
+} = require('../../utils/problemDetails');
+const { toIsoUtc, getServerClockInfo, buildDailyTrendWindow } = require('../../utils/timeUtils');
 const { computeZeroWasteRate } = require('../../utils/rescuePricing');
 const { parseBoolean } = require('../../utils/parseBoolean');
 
 const ALLOWED_STORE_STATUS_FILTERS = ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SUSPENDED'];
 const ALLOWED_APPROVAL_TARGETS = ['APPROVED', 'REJECTED', 'SUSPENDED'];
 const ALLOWED_PENALTY_STATUSES = ['ACTIVE', 'SERVED', 'WAIVED'];
+const ALLOWED_REVIEW_STATUSES = ['VISIBLE', 'HIDDEN_BY_ADMIN'];
+const ALLOWED_USER_ROLES = ['CUSTOMER', 'MERCHANT', 'ADMIN'];
+const ALLOWED_USER_STATUSES = ['ACTIVE', 'LOCKED'];
 
 function parsePositiveId(raw, fieldName = 'id') {
   const n = Number(raw);
@@ -108,6 +117,8 @@ async function getDashboard() {
     productStockTotals,
     activePenaltiesCount,
     topStoreRows,
+    dailyTrendRows,
+    categoryBreakdownRows,
   ] = await Promise.all([
     adminRepository.getUsersByRole(),
     adminRepository.getLockedCustomersCount(),
@@ -116,6 +127,8 @@ async function getDashboard() {
     adminRepository.getProductStockTotals(),
     adminRepository.getActivePenaltiesCount(),
     adminRepository.getTopStoresBySavedKg(5),
+    adminRepository.getPlatformDailyTrends(7),
+    adminRepository.getCategoryRescueBreakdown(),
   ]);
 
   const usersByRole = { CUSTOMER: 0, MERCHANT: 0, ADMIN: 0 };
@@ -163,6 +176,15 @@ async function getDashboard() {
     productStockTotals.total_sold_stock,
     productStockTotals.total_expired_unsold_stock
   );
+  const dailyTrends = buildDailyTrendWindow(dailyTrendRows, 7);
+  const categoryBreakdown = categoryBreakdownRows.map((row) => ({
+    category_id: Number(row.category_id),
+    category_name: row.category_name,
+    completed_orders: Number(row.completed_orders || 0),
+    rescued_units: Number(row.rescued_units || 0),
+    saved_kg: Number(Number(row.saved_kg || 0).toFixed(2)),
+    cod_revenue: Number(Number(row.cod_revenue || 0).toFixed(2)),
+  }));
 
   const { server_time } = getServerClockInfo();
   return {
@@ -172,10 +194,14 @@ async function getDashboard() {
     orders_by_status: ordersByStatus,
     total_saved_kg: Number(Number(orderSummary.totals?.total_saved_kg || 0).toFixed(2)),
     total_cod_recovered: Number(Number(orderSummary.totals?.total_cod_recovered || 0).toFixed(2)),
+    total_sold_stock: Number(productStockTotals.total_sold_stock || 0),
+    total_expired_unsold_stock: Number(productStockTotals.total_expired_unsold_stock || 0),
     zero_waste_rate: zeroWasteRate,
     active_penalties_count: activePenaltiesCount,
     locked_customers_count: lockedCustomersCount,
     top_stores: topStores,
+    daily_trends: dailyTrends,
+    category_breakdown: categoryBreakdown,
     server_time,
   };
 }
@@ -499,6 +525,212 @@ async function waivePenalty(adminUserId, rawPenaltyId, payload = {}) {
   };
 }
 
+function formatReviewRow(row) {
+  return {
+    id: Number(row.id),
+    order_id: Number(row.order_id),
+    order_code: row.order_code,
+    customer_id: Number(row.customer_id),
+    customer_name: row.customer_name,
+    customer_email: row.customer_email || null,
+    store_id: Number(row.store_id),
+    store_name: row.store_name,
+    product_id: Number(row.product_id),
+    product_name: row.product_name,
+    rating: Number(row.rating),
+    comment: row.comment || null,
+    status: row.status,
+    created_at: toIsoUtc(row.created_at),
+  };
+}
+
+async function listReviews(queryParams = {}) {
+  let statusFilter = null;
+  if (queryParams.status) {
+    const normalized = String(queryParams.status).trim().toUpperCase();
+    if (!ALLOWED_REVIEW_STATUSES.includes(normalized)) {
+      throw badRequest(
+        `Trạng thái đánh giá không hợp lệ. Chấp nhận: ${ALLOWED_REVIEW_STATUSES.join(', ')}.`,
+        ERROR_CODES.VALIDATION_ERROR,
+        [{ field: 'status', reason: 'Giá trị không hợp lệ', rejected_value: queryParams.status }]
+      );
+    }
+    statusFilter = normalized;
+  }
+
+  const rows = await adminRepository.findReviews(statusFilter);
+  const items = rows.map(formatReviewRow);
+  const visibleCount = items.filter((r) => r.status === 'VISIBLE').length;
+  const hiddenCount = items.filter((r) => r.status === 'HIDDEN_BY_ADMIN').length;
+  const avgRating =
+    items.length > 0
+      ? Number((items.reduce((sum, r) => sum + r.rating, 0) / items.length).toFixed(2))
+      : null;
+  const { server_time } = getServerClockInfo();
+
+  return {
+    items,
+    count: items.length,
+    visible_count: visibleCount,
+    hidden_count: hiddenCount,
+    avg_rating: avgRating,
+    server_time,
+  };
+}
+
+async function updateReviewStatus(rawReviewId, payload = {}) {
+  const reviewId = parsePositiveId(rawReviewId, 'id');
+  const targetStatus =
+    typeof payload.status === 'string' ? payload.status.trim().toUpperCase() : '';
+
+  if (!ALLOWED_REVIEW_STATUSES.includes(targetStatus)) {
+    throw badRequest(
+      `Trạng thái kiểm duyệt đánh giá phải là một trong: ${ALLOWED_REVIEW_STATUSES.join(', ')}.`,
+      ERROR_CODES.VALIDATION_ERROR,
+      [
+        {
+          field: 'status',
+          reason: `Chấp nhận: ${ALLOWED_REVIEW_STATUSES.join(', ')}`,
+          rejected_value: payload.status,
+        },
+      ]
+    );
+  }
+
+  const existing = await adminRepository.findReviewByIdJoined(reviewId);
+  if (!existing) {
+    throw notFound('Không tìm thấy đánh giá yêu cầu.', ERROR_CODES.RESOURCE_NOT_FOUND);
+  }
+
+  await adminRepository.updateReviewStatus(reviewId, targetStatus);
+  const updated = await adminRepository.findReviewByIdJoined(reviewId);
+  const { server_time } = getServerClockInfo();
+
+  return {
+    review: formatReviewRow(updated),
+    server_time,
+  };
+}
+
+function formatUserRow(row) {
+  const penaltyUntilIso = toIsoUtc(row.penalty_until);
+  const isPenaltyActive = Boolean(
+    row.penalty_until && new Date(row.penalty_until).getTime() > Date.now()
+  );
+  return {
+    id: Number(row.id),
+    email: row.email,
+    full_name: row.full_name,
+    phone: row.phone,
+    role: row.role,
+    status: row.status,
+    penalty_until: penaltyUntilIso,
+    is_penalty_active: isPenaltyActive,
+    is_locked: row.status === 'LOCKED' || isPenaltyActive,
+    store_id: row.store_id ? Number(row.store_id) : null,
+    store_name: row.store_name || null,
+    store_approval_status: row.store_approval_status || null,
+    active_violations_30d: Number(row.active_violations_30d || 0),
+    completed_orders: Number(row.completed_orders || 0),
+    total_saved_kg: Number(Number(row.total_saved_kg || 0).toFixed(2)),
+    created_at: toIsoUtc(row.created_at),
+  };
+}
+
+async function listUsers(queryParams = {}) {
+  let roleFilter = null;
+  if (queryParams.role) {
+    const normalized = String(queryParams.role).trim().toUpperCase();
+    if (!ALLOWED_USER_ROLES.includes(normalized)) {
+      throw badRequest(
+        `Vai trò người dùng không hợp lệ. Chấp nhận: ${ALLOWED_USER_ROLES.join(', ')}.`,
+        ERROR_CODES.VALIDATION_ERROR,
+        [{ field: 'role', reason: 'Giá trị không hợp lệ', rejected_value: queryParams.role }]
+      );
+    }
+    roleFilter = normalized;
+  }
+
+  let statusFilter = null;
+  if (queryParams.status) {
+    const normalized = String(queryParams.status).trim().toUpperCase();
+    if (!ALLOWED_USER_STATUSES.includes(normalized)) {
+      throw badRequest(
+        `Trạng thái tài khoản không hợp lệ. Chấp nhận: ${ALLOWED_USER_STATUSES.join(', ')}.`,
+        ERROR_CODES.VALIDATION_ERROR,
+        [{ field: 'status', reason: 'Giá trị không hợp lệ', rejected_value: queryParams.status }]
+      );
+    }
+    statusFilter = normalized;
+  }
+
+  const search =
+    typeof queryParams.search === 'string' && queryParams.search.trim()
+      ? queryParams.search.trim().slice(0, 100)
+      : null;
+
+  const rows = await adminRepository.findUsers({
+    role: roleFilter,
+    status: statusFilter,
+    search,
+  });
+  const items = rows.map(formatUserRow);
+  const { server_time } = getServerClockInfo();
+
+  return {
+    items,
+    count: items.length,
+    server_time,
+  };
+}
+
+async function updateUserStatus(adminUserId, rawUserId, payload = {}) {
+  const userId = parsePositiveId(rawUserId, 'id');
+  const targetStatus =
+    typeof payload.status === 'string' ? payload.status.trim().toUpperCase() : '';
+
+  if (!ALLOWED_USER_STATUSES.includes(targetStatus)) {
+    throw badRequest(
+      `Trạng thái tài khoản phải là một trong: ${ALLOWED_USER_STATUSES.join(', ')}.`,
+      ERROR_CODES.VALIDATION_ERROR,
+      [
+        {
+          field: 'status',
+          reason: `Chấp nhận: ${ALLOWED_USER_STATUSES.join(', ')}`,
+          rejected_value: payload.status,
+        },
+      ]
+    );
+  }
+
+  if (Number(adminUserId) === userId) {
+    throw conflict(
+      'Bạn không thể tự thay đổi trạng thái khóa của chính tài khoản quản trị đang đăng nhập.',
+      ERROR_CODES.FORBIDDEN_ACCESS
+    );
+  }
+
+  const existing = await adminRepository.findUserById(userId);
+  if (!existing) {
+    throw notFound('Không tìm thấy tài khoản người dùng.', ERROR_CODES.RESOURCE_NOT_FOUND);
+  }
+
+  if (existing.role === 'ADMIN') {
+    throw forbidden(
+      'Không thể khóa hoặc thay đổi trạng thái tài khoản quản trị viên khác.',
+      ERROR_CODES.FORBIDDEN_ACCESS
+    );
+  }
+
+  const updated = await adminRepository.updateUserStatus(userId, targetStatus);
+  const { server_time } = getServerClockInfo();
+
+  return {
+    user: formatUserRow(updated),
+    server_time,
+  };
+}
+
 module.exports = {
   getDashboard,
   listStores,
@@ -509,4 +741,8 @@ module.exports = {
   deleteCategory,
   listPenalties,
   waivePenalty,
+  listReviews,
+  updateReviewStatus,
+  listUsers,
+  updateUserStatus,
 };

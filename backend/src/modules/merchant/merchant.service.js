@@ -14,6 +14,7 @@ const {
   formatMySQLTime,
   toIsoUtc,
   getServerClockInfo,
+  buildDailyTrendWindow,
 } = require('../../utils/timeUtils');
 const { computeRescuePricing, computeZeroWasteRate } = require('../../utils/rescuePricing');
 const { parseBoolean } = require('../../utils/parseBoolean');
@@ -160,11 +161,13 @@ async function resolveMerchantStore(ownerUserId) {
 
 async function getDashboard(ownerUserId) {
   const store = await resolveMerchantStore(ownerUserId);
-  const [orderKpis, productKpis] = await Promise.all([
+  const [orderKpis, productKpis, dailyTrendRows] = await Promise.all([
     merchantRepository.getStoreOrderKpis(store.id),
     merchantRepository.getStoreProductKpis(store.id),
+    merchantRepository.getStoreDailyTrends(store.id, 7),
   ]);
   const { server_time } = getServerClockInfo();
+  const dailyTrends = buildDailyTrendWindow(dailyTrendRows, 7);
 
   const totalInitialStock = Number(productKpis.total_initial_stock || 0);
   const totalAvailableStock = Number(productKpis.total_available_stock || 0);
@@ -196,6 +199,7 @@ async function getDashboard(ownerUserId) {
       total_sold_stock: totalSoldStock,
       total_expired_unsold_stock: totalExpiredUnsoldStock,
     },
+    daily_trends: dailyTrends,
     server_time,
   };
 }
@@ -1094,6 +1098,158 @@ async function deleteSlot(ownerUserId, rawSlotId) {
   };
 }
 
+async function listReviews(ownerUserId) {
+  const store = await resolveMerchantStore(ownerUserId);
+  const rows = await merchantRepository.findVisibleReviewsByStoreId(store.id);
+  const items = rows.map((row) => ({
+    id: Number(row.id),
+    order_id: Number(row.order_id),
+    order_code: row.order_code,
+    customer_id: Number(row.customer_id),
+    customer_name: row.customer_name,
+    store_id: Number(row.store_id),
+    product_id: Number(row.product_id),
+    product_name: row.product_name,
+    rating: Number(row.rating),
+    comment: row.comment || null,
+    status: row.status,
+    created_at: toIsoUtc(row.created_at),
+  }));
+
+  const ratingDistribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  let sum = 0;
+  for (const item of items) {
+    sum += item.rating;
+    if (ratingDistribution[item.rating] !== undefined) {
+      ratingDistribution[item.rating] += 1;
+    }
+  }
+
+  const reviewCount = items.length;
+  const avgRating = reviewCount > 0 ? Number((sum / reviewCount).toFixed(2)) : null;
+  const { server_time } = getServerClockInfo();
+
+  return {
+    items,
+    count: reviewCount,
+    review_count: reviewCount,
+    avg_rating: avgRating,
+    rating_distribution: ratingDistribution,
+    server_time,
+  };
+}
+
+const TIME_HM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
+
+function normalizeTimeHMS(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  const m = trimmed.match(TIME_HM_REGEX);
+  if (!m) return null;
+  return `${m[1]}:${m[2]}:${m[3] || '00'}`;
+}
+
+async function updateStore(ownerUserId, payload = {}) {
+  const store = await resolveMerchantStore(ownerUserId);
+
+  const nextStoreName =
+    payload.store_name !== undefined ? String(payload.store_name).trim() : store.store_name;
+  const nextAddress =
+    payload.address !== undefined ? String(payload.address).trim() : store.address;
+  const nextLatitude =
+    payload.latitude !== undefined && payload.latitude !== ''
+      ? Number(payload.latitude)
+      : Number(store.latitude);
+  const nextLongitude =
+    payload.longitude !== undefined && payload.longitude !== ''
+      ? Number(payload.longitude)
+      : Number(store.longitude);
+  const nextOpenTime =
+    payload.open_time !== undefined
+      ? normalizeTimeHMS(String(payload.open_time))
+      : String(store.open_time);
+  const nextCloseTime =
+    payload.close_time !== undefined
+      ? normalizeTimeHMS(String(payload.close_time))
+      : String(store.close_time);
+  const nextCutOff =
+    payload.cut_off_minutes !== undefined && payload.cut_off_minutes !== ''
+      ? Number(payload.cut_off_minutes)
+      : Number(store.cut_off_minutes);
+  const nextLicenseUrl =
+    payload.license_url !== undefined
+      ? payload.license_url === null
+        ? null
+        : String(payload.license_url).trim() || null
+      : store.license_url;
+
+  const invalidParams = [];
+  if (!nextStoreName || nextStoreName.length < 2 || nextStoreName.length > 150) {
+    invalidParams.push({
+      field: 'store_name',
+      reason: 'Tên cửa hàng phải có từ 2 đến 150 ký tự',
+    });
+  }
+  if (!nextAddress || nextAddress.length < 5 || nextAddress.length > 255) {
+    invalidParams.push({
+      field: 'address',
+      reason: 'Địa chỉ cửa hàng phải có từ 5 đến 255 ký tự',
+    });
+  }
+  if (!Number.isFinite(nextLatitude) || nextLatitude < -90 || nextLatitude > 90) {
+    invalidParams.push({ field: 'latitude', reason: 'Vĩ độ GPS không hợp lệ' });
+  }
+  if (!Number.isFinite(nextLongitude) || nextLongitude < -180 || nextLongitude > 180) {
+    invalidParams.push({ field: 'longitude', reason: 'Kinh độ GPS không hợp lệ' });
+  }
+  if (!nextOpenTime) {
+    invalidParams.push({ field: 'open_time', reason: 'Giờ mở cửa không đúng định dạng HH:mm' });
+  }
+  if (!nextCloseTime) {
+    invalidParams.push({ field: 'close_time', reason: 'Giờ đóng cửa không đúng định dạng HH:mm' });
+  }
+  if (nextOpenTime && nextCloseTime && nextCloseTime <= nextOpenTime) {
+    invalidParams.push({ field: 'close_time', reason: 'Giờ đóng cửa phải lớn hơn giờ mở cửa' });
+  }
+  if (!Number.isInteger(nextCutOff) || nextCutOff < 15 || nextCutOff > 180) {
+    invalidParams.push({
+      field: 'cut_off_minutes',
+      reason: 'Thời gian ngừng nhận đơn trước đóng cửa phải từ 15 đến 180 phút',
+    });
+  }
+  if (nextLicenseUrl && (!/^https?:\/\//i.test(nextLicenseUrl) || nextLicenseUrl.length > 255)) {
+    invalidParams.push({
+      field: 'license_url',
+      reason: 'Liên kết chứng nhận ATVSTP phải bắt đầu bằng http:// hoặc https://',
+    });
+  }
+
+  if (invalidParams.length > 0) {
+    throw badRequest(
+      'Thông tin cài đặt cửa hàng chưa hợp lệ.',
+      ERROR_CODES.VALIDATION_ERROR,
+      invalidParams
+    );
+  }
+
+  const updated = await merchantRepository.updateStoreById(store.id, {
+    store_name: nextStoreName,
+    address: nextAddress,
+    latitude: Number(nextLatitude.toFixed(8)),
+    longitude: Number(nextLongitude.toFixed(8)),
+    open_time: nextOpenTime,
+    close_time: nextCloseTime,
+    cut_off_minutes: nextCutOff,
+    license_url: nextLicenseUrl,
+  });
+
+  const { server_time } = getServerClockInfo();
+  return {
+    store: formatStore(updated),
+    server_time,
+  };
+}
+
 module.exports = {
   getDashboard,
   listProducts,
@@ -1104,4 +1260,6 @@ module.exports = {
   listSlots,
   createSlot,
   deleteSlot,
+  listReviews,
+  updateStore,
 };

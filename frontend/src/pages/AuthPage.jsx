@@ -8,6 +8,7 @@ import {
   Leaf,
   Lock,
   Mail,
+  MapPin,
   Phone,
   ShieldAlert,
   ShieldCheck,
@@ -17,6 +18,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+
+const QUY_NHON_STORE_PRESETS = [
+  { label: 'ĐH Quy Nhơn', lat: 13.759, lng: 109.2185 },
+  { label: 'Nguyễn Tất Thành', lat: 13.7667, lng: 109.2241 },
+  { label: 'Khu GO! Vũng Chua', lat: 13.7538, lng: 109.2065 },
+  { label: 'Phan Bội Châu', lat: 13.7788, lng: 109.2298 },
+];
 
 const SAMPLE_ACCOUNTS = [
   {
@@ -68,21 +76,39 @@ const SAMPLE_ACCOUNTS = [
 export default function AuthPage({ mode = 'login' }) {
   const isRegister = mode === 'register';
   const navigate = useNavigate();
-  const { user, isAuthenticated, loading, login, register } = useAuth();
+  const { user, isAuthenticated, loading, login, register, registerMerchant } = useAuth();
   const toast = useToast();
 
+  const [registerRole, setRegisterRole] = useState('customer');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [storeName, setStoreName] = useState('');
+  const [storeAddress, setStoreAddress] = useState('');
+  const [storeLat, setStoreLat] = useState(13.759);
+  const [storeLng, setStoreLng] = useState(109.2185);
+  const [openTime, setOpenTime] = useState('07:00');
+  const [closeTime, setCloseTime] = useState('21:30');
+  const [cutOffMinutes, setCutOffMinutes] = useState(45);
+  const [licenseUrl, setLicenseUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [showSampleAccounts, setShowSampleAccounts] = useState(false);
 
   useEffect(() => {
+    setRegisterRole('customer');
     setEmail('');
     setPassword('');
     setFullName('');
     setPhone('');
+    setStoreName('');
+    setStoreAddress('');
+    setStoreLat(13.759);
+    setStoreLng(109.2185);
+    setOpenTime('07:00');
+    setCloseTime('21:30');
+    setCutOffMinutes(45);
+    setLicenseUrl('');
     setShowSampleAccounts(false);
   }, [isRegister]);
 
@@ -113,12 +139,44 @@ export default function AuthPage({ mode = 'login' }) {
         toast.warning('Số điện thoại không hợp lệ (bắt đầu bằng 0 hoặc +84, gồm 9–11 chữ số).');
         return;
       }
+      if (registerRole === 'merchant') {
+        if (storeName.trim().length < 2) {
+          toast.warning('Vui lòng nhập tên cửa hàng (tối thiểu 2 ký tự).');
+          return;
+        }
+        if (storeAddress.trim().length < 5) {
+          toast.warning('Vui lòng nhập địa chỉ cửa hàng đầy đủ (tối thiểu 5 ký tự).');
+          return;
+        }
+        if (closeTime <= openTime) {
+          toast.warning('Giờ đóng cửa phải lớn hơn giờ mở cửa.');
+          return;
+        }
+      }
     }
 
     setSubmitting(true);
     try {
       let profile;
-      if (isRegister) {
+      if (isRegister && registerRole === 'merchant') {
+        profile = await registerMerchant({
+          email: trimmedEmail,
+          password,
+          full_name: trimmedName,
+          phone: trimmedPhone,
+          store_name: storeName.trim(),
+          address: storeAddress.trim(),
+          latitude: Number(storeLat),
+          longitude: Number(storeLng),
+          open_time: openTime,
+          close_time: closeTime,
+          cut_off_minutes: Number(cutOffMinutes) || 45,
+          license_url: licenseUrl.trim() || null,
+        });
+        toast.success(
+          `Đã gửi hồ sơ cửa hàng "${storeName.trim()}"! Quản trị viên sẽ sớm phê duyệt để bạn mở bán.`
+        );
+      } else if (isRegister) {
         profile = await register({
           email: trimmedEmail,
           password,
@@ -300,18 +358,57 @@ export default function AuthPage({ mode = 'login' }) {
             <div className="flex items-center justify-between border-b border-slate-100 pb-5">
               <div>
                 <h2 className="text-xl font-black text-slate-900">
-                  {isRegister ? 'Tạo tài khoản Khách hàng' : 'Đăng nhập EcoRescue'}
+                  {isRegister
+                    ? registerRole === 'merchant'
+                      ? 'Đăng ký Đối tác Cửa hàng'
+                      : 'Tạo tài khoản Khách hàng'
+                    : 'Đăng nhập EcoRescue'}
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
                   {isRegister
-                    ? 'Đăng ký miễn phí để bắt đầu giải cứu món ăn ngon quanh TP. Quy Nhơn.'
+                    ? registerRole === 'merchant'
+                      ? 'Đăng ký tiệm bánh, siêu thị hoặc quán ăn tham gia giải cứu thực phẩm tại TP. Quy Nhơn.'
+                      : 'Đăng ký miễn phí để bắt đầu giải cứu món ăn ngon quanh TP. Quy Nhơn.'
                     : 'Đăng nhập để đặt giữ món ngon, nhận vé QR và theo dõi lượng thực phẩm đã cứu.'}
                 </p>
               </div>
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-eco-50 text-eco-700">
-                <Lock className="h-5 w-5" />
+                {isRegister && registerRole === 'merchant' ? (
+                  <Store className="h-5 w-5" />
+                ) : (
+                  <Lock className="h-5 w-5" />
+                )}
               </div>
             </div>
+
+            {isRegister && (
+              <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRegisterRole('customer')}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
+                    registerRole === 'customer'
+                      ? 'bg-eco-700 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  <User className="h-3.5 w-3.5" />
+                  <span>Khách hàng</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRegisterRole('merchant')}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-extrabold transition ${
+                    registerRole === 'merchant'
+                      ? 'bg-amber-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-white'
+                  }`}
+                >
+                  <Store className="h-3.5 w-3.5" />
+                  <span>Đối tác Cửa hàng</span>
+                </button>
+              </div>
+            )}
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               {isRegister && (
@@ -409,6 +506,174 @@ export default function AuthPage({ mode = 'login' }) {
                 </div>
               </div>
 
+              {isRegister && registerRole === 'merchant' && (
+                <div className="space-y-3.5 rounded-2xl border border-amber-200 bg-amber-50/50 p-4">
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
+                    <Store className="h-4 w-4 text-amber-700" />
+                    <span>Thông tin Cửa hàng tại TP. Quy Nhơn (gửi Quản trị viên phê duyệt)</span>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="auth-store-name"
+                      className="mb-1 block text-xs font-bold text-slate-700"
+                    >
+                      Tên cửa hàng / thương hiệu
+                    </label>
+                    <input
+                      id="auth-store-name"
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={150}
+                      value={storeName}
+                      onChange={(e) => setStoreName(e.target.value)}
+                      placeholder="VD: Tiệm Bánh Mì Nóng Quy Nhơn"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-eco-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="auth-store-address"
+                      className="mb-1 block text-xs font-bold text-slate-700"
+                    >
+                      Địa chỉ đón khách nhận món
+                    </label>
+                    <input
+                      id="auth-store-address"
+                      type="text"
+                      required
+                      minLength={5}
+                      maxLength={255}
+                      value={storeAddress}
+                      onChange={(e) => setStoreAddress(e.target.value)}
+                      placeholder="VD: 88 An Dương Vương, P. Nguyễn Văn Cừ, TP. Quy Nhơn"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-eco-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700">
+                        <MapPin className="h-3.5 w-3.5 text-eco-700" />
+                        Chọn nhanh tọa độ Quy Nhơn:
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {QUY_NHON_STORE_PRESETS.map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            onClick={() => {
+                              setStoreLat(p.lat);
+                              setStoreLng(p.lng);
+                            }}
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:border-eco-500 hover:text-eco-800"
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label
+                          htmlFor="auth-store-lat"
+                          className="mb-1 block text-[11px] font-bold text-slate-600"
+                        >
+                          Vĩ độ GPS
+                        </label>
+                        <input
+                          id="auth-store-lat"
+                          type="number"
+                          step="any"
+                          required
+                          value={storeLat}
+                          onChange={(e) => setStoreLat(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs focus:border-eco-600 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="auth-store-lng"
+                          className="mb-1 block text-[11px] font-bold text-slate-600"
+                        >
+                          Kinh độ GPS
+                        </label>
+                        <input
+                          id="auth-store-lng"
+                          type="number"
+                          step="any"
+                          required
+                          value={storeLng}
+                          onChange={(e) => setStoreLng(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs focus:border-eco-600 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                        Mở cửa
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={openTime}
+                        onChange={(e) => setOpenTime(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-eco-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                        Đóng cửa
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={closeTime}
+                        onChange={(e) => setCloseTime(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-eco-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                        Chốt trước (p)
+                      </label>
+                      <input
+                        type="number"
+                        min="15"
+                        max="180"
+                        required
+                        value={cutOffMinutes}
+                        onChange={(e) => setCutOffMinutes(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-eco-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="auth-store-license"
+                      className="mb-1 block text-[11px] font-bold text-slate-600"
+                    >
+                      Liên kết chứng nhận ATVSTP / ĐKKD (tùy chọn)
+                    </label>
+                    <input
+                      id="auth-store-license"
+                      type="url"
+                      maxLength={255}
+                      value={licenseUrl}
+                      onChange={(e) => setLicenseUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-eco-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={submitting}
@@ -418,7 +683,9 @@ export default function AuthPage({ mode = 'login' }) {
                   {submitting
                     ? 'Đang xử lý...'
                     : isRegister
-                      ? 'Đăng ký tài khoản'
+                      ? registerRole === 'merchant'
+                        ? 'Gửi hồ sơ Đối tác Cửa hàng'
+                        : 'Đăng ký tài khoản'
                       : 'Đăng nhập ngay'}
                 </span>
                 <ArrowRight className="h-4 w-4" />

@@ -27,4 +27,12 @@ router.delete('/categories/:id', adminController.deleteCategory);
 router.get('/penalties', adminController.listPenalties);
 router.patch('/penalties/:id/waive', adminController.waivePenalty);
 
+// Reviews Moderation
+router.get('/reviews', adminController.listReviews);
+router.patch('/reviews/:id/status', adminController.updateReviewStatus);
+
+// User Account Moderation
+router.get('/users', adminController.listUsers);
+router.patch('/users/:id/status', adminController.updateUserStatus);
+
 module.exports = router;

@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useServerClock } from '../hooks/useServerClock';
+import ProfileModal from './ProfileModal';
 import { formatRoleLabel } from '../utils/format';
 
 export default function Navbar() {
@@ -25,6 +26,7 @@ export default function Navbar() {
   const navigate = useNavigate();
   const { nowMs } = useServerClock();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
 
   const serverDate = new Date(nowMs);
   const clockStr = [
@@ -126,7 +128,12 @@ export default function Navbar() {
                 </span>
               )}
 
-              <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5">
+              <button
+                type="button"
+                onClick={() => setShowProfileModal(true)}
+                title="Quản lý thông tin tài khoản & đổi mật khẩu"
+                className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-left transition hover:bg-white/20"
+              >
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/20 text-xs font-bold text-white">
                   <User className="h-3.5 w-3.5" />
                 </div>
@@ -136,7 +143,7 @@ export default function Navbar() {
                     {roleText}
                   </div>
                 </div>
-              </div>
+              </button>
 
               <button
                 type="button"
@@ -222,12 +229,19 @@ export default function Navbar() {
                     </div>
                   )}
                   <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileOpen(false);
+                        setShowProfileModal(true);
+                      }}
+                      className="min-w-0 text-left text-xs hover:underline"
+                    >
                       <div className="truncate font-bold text-white">{user.full_name}</div>
                       <div className="truncate text-emerald-200">
-                        {user.email} · {roleText}
+                        {user.email} · {roleText} (Sửa hồ sơ)
                       </div>
-                    </div>
+                    </button>
                     <button
                       type="button"
                       onClick={handleLogout}
@@ -260,6 +274,7 @@ export default function Navbar() {
           </div>
         </div>
       )}
+      {showProfileModal && <ProfileModal onClose={() => setShowProfileModal(false)} />}
     </header>
   );
 }

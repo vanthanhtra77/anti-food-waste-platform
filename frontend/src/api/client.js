@@ -369,6 +369,17 @@ const FIELD_LABELS_VI = {
   unit_weight_kg: 'Khối lượng mỗi suất',
   storage_condition: 'Điều kiện bảo quản',
   reason: 'Lý do',
+  current_password: 'Mật khẩu hiện tại',
+  new_password: 'Mật khẩu mới',
+  store_name: 'Tên cửa hàng',
+  address: 'Địa chỉ cửa hàng',
+  latitude: 'Vĩ độ GPS',
+  longitude: 'Kinh độ GPS',
+  open_time: 'Giờ mở cửa',
+  close_time: 'Giờ đóng cửa',
+  cut_off_minutes: 'Thời gian ngừng nhận đơn',
+  license_url: 'Liên kết chứng nhận ATVSTP',
+  message: 'Nội dung tin nhắn',
 };
 
 function sanitizeCustomerMessage(message) {

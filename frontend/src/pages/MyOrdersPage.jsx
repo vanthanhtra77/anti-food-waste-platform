@@ -69,6 +69,12 @@ export default function MyOrdersPage() {
     loadOrders();
   }, [loadOrders]);
 
+  useEffect(() => {
+    const handleOrderChanged = () => loadOrders();
+    window.addEventListener('ecorescue:order-changed', handleOrderChanged);
+    return () => window.removeEventListener('ecorescue:order-changed', handleOrderChanged);
+  }, [loadOrders]);
+
   const filteredOrders = useMemo(() => {
     if (tab === 'ALL') return orders;
     if (tab === 'PENDING') return orders.filter((o) => o.order_status === 'PENDING');

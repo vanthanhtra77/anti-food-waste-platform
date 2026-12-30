@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const env = require('../../config/env');
+const { withTransaction } = require('../../config/db');
 const authRepository = require('./auth.repository');
 const { toIsoUtc } = require('../../utils/timeUtils');
 const {
@@ -86,6 +87,15 @@ function isRefreshJtiRevoked(jti) {
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^[0-9+\-\s]{8,20}$/;
+const TIME_HM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
+
+function normalizeTimeHMS(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  const m = trimmed.match(TIME_HM_REGEX);
+  if (!m) return null;
+  return `${m[1]}:${m[2]}:${m[3] || '00'}`;
+}
 
 function isPenaltyCurrentlyActive(penaltyUntil) {
   if (!penaltyUntil) return false;
@@ -387,6 +397,266 @@ async function getCurrentUserProfile(userId) {
   };
 }
 
+async function registerMerchant(payload = {}) {
+  const invalidParams = [];
+  const normalizedEmail =
+    typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+  const password = payload.password;
+  const normalizedName = typeof payload.full_name === 'string' ? payload.full_name.trim() : '';
+  const normalizedPhone = typeof payload.phone === 'string' ? payload.phone.trim() : '';
+  const storeName = typeof payload.store_name === 'string' ? payload.store_name.trim() : '';
+  const address = typeof payload.address === 'string' ? payload.address.trim() : '';
+  const latitude = Number(payload.latitude);
+  const longitude = Number(payload.longitude);
+  const openTime = normalizeTimeHMS(payload.open_time || '07:00');
+  const closeTime = normalizeTimeHMS(payload.close_time || '21:30');
+  const cutOffMinutes =
+    payload.cut_off_minutes !== undefined &&
+    payload.cut_off_minutes !== null &&
+    payload.cut_off_minutes !== ''
+      ? Number(payload.cut_off_minutes)
+      : 45;
+  const rawLicenseUrl =
+    payload.license_url !== undefined && payload.license_url !== null
+      ? String(payload.license_url).trim()
+      : '';
+  const licenseUrl = rawLicenseUrl || null;
+
+  if (!normalizedEmail || normalizedEmail.length > 100 || !EMAIL_REGEX.test(normalizedEmail)) {
+    invalidParams.push({
+      field: 'email',
+      reason: 'Email không đúng định dạng hợp lệ hoặc vượt quá 100 ký tự',
+    });
+  }
+  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    invalidParams.push({
+      field: 'password',
+      reason: 'Mật khẩu phải có từ 6 đến 128 ký tự',
+    });
+  }
+  if (!normalizedName || normalizedName.length < 2 || normalizedName.length > 100) {
+    invalidParams.push({
+      field: 'full_name',
+      reason: 'Họ và tên phải có từ 2 đến 100 ký tự',
+    });
+  }
+  const phoneDigits = normalizedPhone.replace(/\D/g, '');
+  if (
+    !normalizedPhone ||
+    !PHONE_REGEX.test(normalizedPhone) ||
+    phoneDigits.length < 8 ||
+    phoneDigits.length > 15
+  ) {
+    invalidParams.push({
+      field: 'phone',
+      reason: 'Số điện thoại không hợp lệ (8–15 chữ số)',
+    });
+  }
+  if (!storeName || storeName.length < 2 || storeName.length > 150) {
+    invalidParams.push({
+      field: 'store_name',
+      reason: 'Tên cửa hàng phải có từ 2 đến 150 ký tự',
+    });
+  }
+  if (!address || address.length < 5 || address.length > 255) {
+    invalidParams.push({
+      field: 'address',
+      reason: 'Địa chỉ cửa hàng phải có từ 5 đến 255 ký tự',
+    });
+  }
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+    invalidParams.push({
+      field: 'latitude',
+      reason: 'Vĩ độ GPS không hợp lệ (-90 đến 90)',
+    });
+  }
+  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    invalidParams.push({
+      field: 'longitude',
+      reason: 'Kinh độ GPS không hợp lệ (-180 đến 180)',
+    });
+  }
+  if (!openTime) {
+    invalidParams.push({ field: 'open_time', reason: 'Giờ mở cửa không đúng định dạng HH:mm' });
+  }
+  if (!closeTime) {
+    invalidParams.push({ field: 'close_time', reason: 'Giờ đóng cửa không đúng định dạng HH:mm' });
+  }
+  if (openTime && closeTime && closeTime <= openTime) {
+    invalidParams.push({
+      field: 'close_time',
+      reason: 'Giờ đóng cửa phải lớn hơn giờ mở cửa',
+    });
+  }
+  if (!Number.isInteger(cutOffMinutes) || cutOffMinutes < 15 || cutOffMinutes > 180) {
+    invalidParams.push({
+      field: 'cut_off_minutes',
+      reason: 'Thời gian ngừng nhận đơn trước đóng cửa phải từ 15 đến 180 phút',
+    });
+  }
+  if (licenseUrl && (!/^https?:\/\//i.test(licenseUrl) || licenseUrl.length > 255)) {
+    invalidParams.push({
+      field: 'license_url',
+      reason:
+        'Liên kết chứng nhận ATVSTP phải bắt đầu bằng http:// hoặc https:// (tối đa 255 ký tự)',
+    });
+  }
+
+  if (invalidParams.length > 0) {
+    throw badRequest(
+      'Thông tin đăng ký đối tác cửa hàng chưa hợp lệ. Vui lòng kiểm tra lại.',
+      ERROR_CODES.VALIDATION_ERROR,
+      invalidParams
+    );
+  }
+
+  const existing = await authRepository.findUserByEmail(normalizedEmail);
+  if (existing) {
+    throw conflict(
+      'Địa chỉ email này đã được đăng ký trong hệ thống.',
+      ERROR_CODES.EMAIL_ALREADY_EXISTS,
+      [{ field: 'email', reason: 'Email đã tồn tại', rejected_value: normalizedEmail }]
+    );
+  }
+
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const { user: createdUser, store: createdStore } = await withTransaction(async (conn) =>
+    authRepository.createMerchantWithStoreInTx(conn, {
+      user: {
+        email: normalizedEmail,
+        password_hash: passwordHash,
+        full_name: normalizedName,
+        phone: normalizedPhone,
+      },
+      store: {
+        store_name: storeName,
+        address,
+        latitude: Number(latitude.toFixed(8)),
+        longitude: Number(longitude.toFixed(8)),
+        open_time: openTime,
+        close_time: closeTime,
+        cut_off_minutes: cutOffMinutes,
+        license_url: licenseUrl,
+      },
+    })
+  );
+
+  const accessToken = signAccessToken(createdUser, createdStore);
+  const { token: refreshToken } = signRefreshToken(createdUser);
+
+  return {
+    access_token: accessToken,
+    token_type: 'Bearer',
+    expires_in: getAccessExpiresSeconds(),
+    server_time: new Date().toISOString(),
+    user: serializeUser(createdUser, createdStore),
+    refresh_token: refreshToken,
+  };
+}
+
+async function updateProfile(userId, payload = {}) {
+  const existing = await authRepository.findUserById(userId);
+  if (!existing) {
+    throw notFound('Không tìm thấy hồ sơ người dùng.', ERROR_CODES.RESOURCE_NOT_FOUND);
+  }
+
+  const normalizedName =
+    payload.full_name !== undefined ? String(payload.full_name).trim() : existing.full_name;
+  const normalizedPhone =
+    payload.phone !== undefined ? String(payload.phone).trim() : existing.phone;
+
+  const invalidParams = [];
+  if (!normalizedName || normalizedName.length < 2 || normalizedName.length > 100) {
+    invalidParams.push({
+      field: 'full_name',
+      reason: 'Họ và tên phải có từ 2 đến 100 ký tự',
+    });
+  }
+  const phoneDigits = normalizedPhone.replace(/\D/g, '');
+  if (
+    !normalizedPhone ||
+    !PHONE_REGEX.test(normalizedPhone) ||
+    phoneDigits.length < 8 ||
+    phoneDigits.length > 15
+  ) {
+    invalidParams.push({
+      field: 'phone',
+      reason: 'Số điện thoại không hợp lệ (8–15 chữ số)',
+    });
+  }
+
+  if (invalidParams.length > 0) {
+    throw badRequest(
+      'Thông tin hồ sơ chưa hợp lệ. Vui lòng kiểm tra lại.',
+      ERROR_CODES.VALIDATION_ERROR,
+      invalidParams
+    );
+  }
+
+  await authRepository.updateUserProfile(userId, {
+    full_name: normalizedName,
+    phone: normalizedPhone,
+  });
+
+  return getCurrentUserProfile(userId);
+}
+
+async function changePassword(userId, payload = {}) {
+  const currentPassword = payload.current_password;
+  const newPassword = payload.new_password;
+
+  const invalidParams = [];
+  if (typeof currentPassword !== 'string' || currentPassword.length === 0) {
+    invalidParams.push({
+      field: 'current_password',
+      reason: 'Vui lòng nhập mật khẩu hiện tại',
+    });
+  }
+  if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 128) {
+    invalidParams.push({
+      field: 'new_password',
+      reason: 'Mật khẩu mới phải có từ 6 đến 128 ký tự',
+    });
+  }
+  if (
+    typeof currentPassword === 'string' &&
+    typeof newPassword === 'string' &&
+    currentPassword.length > 0 &&
+    currentPassword === newPassword
+  ) {
+    invalidParams.push({
+      field: 'new_password',
+      reason: 'Mật khẩu mới phải khác mật khẩu hiện tại',
+    });
+  }
+
+  if (invalidParams.length > 0) {
+    throw badRequest(
+      'Thông tin đổi mật khẩu chưa hợp lệ.',
+      ERROR_CODES.VALIDATION_ERROR,
+      invalidParams
+    );
+  }
+
+  const user = await authRepository.findUserById(userId);
+  if (!user) {
+    throw notFound('Không tìm thấy tài khoản người dùng.', ERROR_CODES.RESOURCE_NOT_FOUND);
+  }
+
+  const isMatch = await bcrypt.compare(currentPassword, user.password_hash);
+  if (!isMatch) {
+    throw unauthorized('Mật khẩu hiện tại không chính xác.', ERROR_CODES.INVALID_CREDENTIALS);
+  }
+
+  const newHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+  await authRepository.updateUserPasswordHash(userId, newHash);
+
+  return {
+    changed: true,
+    server_time: new Date().toISOString(),
+  };
+}
+
 function getRefreshCookieOptions() {
   return {
     httpOnly: true,
@@ -399,10 +669,13 @@ function getRefreshCookieOptions() {
 
 module.exports = {
   register,
+  registerMerchant,
   login,
   refresh,
   logout,
   getCurrentUserProfile,
+  updateProfile,
+  changePassword,
   getRefreshCookieOptions,
   parseExpiresInSeconds,
 };

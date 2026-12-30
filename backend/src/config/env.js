@@ -116,6 +116,11 @@ const env = {
 
   CORS_ORIGIN: process.env.CORS_ORIGIN || 'http://localhost:5173',
   WORKER_ENABLED: String(process.env.WORKER_ENABLED || 'true').toLowerCase() === 'true',
+
+  // Optional EcoBot AI Assistant (falls back cleanly to Smart Local Grounded Engine when empty)
+  GEMINI_API_KEY: (process.env.GEMINI_API_KEY || '').trim(),
+  GEMINI_MODEL: (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim(),
+  ASSISTANT_TIMEOUT_MS: Math.max(2000, Number(process.env.ASSISTANT_TIMEOUT_MS || 8000)),
 };
 
 env.validateEnv = validateEnv;

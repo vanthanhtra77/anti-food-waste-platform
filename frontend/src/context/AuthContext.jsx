@@ -92,6 +92,22 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const registerMerchant = useCallback(async (payload) => {
+    const res = await authApi.registerMerchant(payload);
+    if (res?.access_token) {
+      setAccessToken(res.access_token);
+    }
+    try {
+      const profile = await authApi.getMe();
+      setUser(profile);
+      return profile;
+    } catch {
+      const fallbackUser = res?.user || null;
+      setUser(fallbackUser);
+      return fallbackUser;
+    }
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await authApi.logout();
@@ -109,10 +125,11 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user),
       login,
       register,
+      registerMerchant,
       logout,
       refreshProfile,
     }),
-    [user, loading, login, register, logout, refreshProfile]
+    [user, loading, login, register, registerMerchant, logout, refreshProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -90,6 +90,42 @@ async function waivePenalty(req, res, next) {
   }
 }
 
+async function listReviews(req, res, next) {
+  try {
+    const result = await adminService.listReviews(req.query || {});
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function updateReviewStatus(req, res, next) {
+  try {
+    const result = await adminService.updateReviewStatus(req.params.id, req.body || {});
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function listUsers(req, res, next) {
+  try {
+    const result = await adminService.listUsers(req.query || {});
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function updateUserStatus(req, res, next) {
+  try {
+    const result = await adminService.updateUserStatus(req.user.id, req.params.id, req.body || {});
+    return res.status(200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   getDashboard,
   listStores,
@@ -101,4 +137,8 @@ module.exports = {
   deleteCategory,
   listPenalties,
   waivePenalty,
+  listReviews,
+  updateReviewStatus,
+  listUsers,
+  updateUserStatus,
 };

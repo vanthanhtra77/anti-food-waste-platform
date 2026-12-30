@@ -373,6 +373,183 @@ async function clearUserPenaltyUntilInTx(conn, customerId) {
   await conn.query('UPDATE users SET penalty_until = NULL WHERE id = ?', [customerId]);
 }
 
+async function getPlatformDailyTrends(days = 7) {
+  const safeDays = Math.max(1, Math.min(31, Number(days) || 7));
+  const sql = `
+    SELECT
+      DATE_FORMAT(COALESCE(completed_at, created_at), '%Y-%m-%d') AS trend_date,
+      COUNT(*) AS completed_orders,
+      COALESCE(SUM(CASE WHEN total_amount = 0 THEN 1 ELSE 0 END), 0) AS free_rescue_orders,
+      COALESCE(SUM(order_saved_kg), 0) AS saved_kg,
+      COALESCE(SUM(CASE WHEN payment_status = 'PAID_AT_STORE' THEN total_amount ELSE 0 END), 0) AS cod_revenue
+    FROM orders
+    WHERE order_status = 'COMPLETED'
+      AND DATE(COALESCE(completed_at, created_at)) >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+    GROUP BY DATE_FORMAT(COALESCE(completed_at, created_at), '%Y-%m-%d')
+    ORDER BY trend_date ASC
+  `;
+  return query(sql, [safeDays - 1]);
+}
+
+async function getCategoryRescueBreakdown() {
+  const sql = `
+    SELECT
+      c.id AS category_id,
+      c.name AS category_name,
+      COALESCE(SUM(CASE WHEN o.order_status = 'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed_orders,
+      COALESCE(SUM(CASE WHEN o.order_status = 'COMPLETED' THEN o.quantity ELSE 0 END), 0) AS rescued_units,
+      COALESCE(SUM(CASE WHEN o.order_status = 'COMPLETED' THEN o.order_saved_kg ELSE 0 END), 0) AS saved_kg,
+      COALESCE(SUM(CASE WHEN o.order_status = 'COMPLETED' AND o.payment_status = 'PAID_AT_STORE' THEN o.total_amount ELSE 0 END), 0) AS cod_revenue
+    FROM categories c
+    LEFT JOIN products p ON p.category_id = c.id
+    LEFT JOIN orders o ON o.product_id = p.id
+    GROUP BY c.id, c.name
+    ORDER BY saved_kg DESC, completed_orders DESC, c.id ASC
+  `;
+  return query(sql);
+}
+
+async function findReviews(statusFilter = null) {
+  const params = [];
+  let whereClause = '';
+  if (statusFilter) {
+    whereClause = 'WHERE r.status = ?';
+    params.push(statusFilter);
+  }
+
+  const sql = `
+    SELECT
+      r.id,
+      r.order_id,
+      o.order_code,
+      r.customer_id,
+      u.full_name AS customer_name,
+      u.email AS customer_email,
+      r.store_id,
+      s.store_name,
+      o.product_id,
+      p.name AS product_name,
+      r.rating,
+      r.comment,
+      r.status,
+      r.created_at
+    FROM reviews r
+    INNER JOIN users u ON u.id = r.customer_id
+    INNER JOIN orders o ON o.id = r.order_id
+    INNER JOIN products p ON p.id = o.product_id
+    INNER JOIN stores s ON s.id = r.store_id
+    ${whereClause}
+    ORDER BY FIELD(r.status, 'VISIBLE', 'HIDDEN_BY_ADMIN'), r.created_at DESC, r.id DESC
+  `;
+  return query(sql, params);
+}
+
+async function findReviewByIdJoined(reviewId) {
+  const sql = `
+    SELECT
+      r.id,
+      r.order_id,
+      o.order_code,
+      r.customer_id,
+      u.full_name AS customer_name,
+      u.email AS customer_email,
+      r.store_id,
+      s.store_name,
+      o.product_id,
+      p.name AS product_name,
+      r.rating,
+      r.comment,
+      r.status,
+      r.created_at
+    FROM reviews r
+    INNER JOIN users u ON u.id = r.customer_id
+    INNER JOIN orders o ON o.id = r.order_id
+    INNER JOIN products p ON p.id = o.product_id
+    INNER JOIN stores s ON s.id = r.store_id
+    WHERE r.id = ?
+    LIMIT 1
+  `;
+  const rows = await query(sql, [reviewId]);
+  return rows[0] || null;
+}
+
+async function updateReviewStatus(reviewId, status) {
+  await query('UPDATE reviews SET status = ? WHERE id = ?', [status, reviewId]);
+}
+
+async function findUsers({ role = null, status = null, search = null } = {}) {
+  const conditions = [];
+  const params = [];
+
+  if (role) {
+    conditions.push('u.role = ?');
+    params.push(role);
+  }
+  if (status) {
+    conditions.push('u.status = ?');
+    params.push(status);
+  }
+  if (search) {
+    conditions.push('(u.full_name LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)');
+    const pattern = `%${search}%`;
+    params.push(pattern, pattern, pattern);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const sql = `
+    SELECT
+      u.id,
+      u.email,
+      u.full_name,
+      u.phone,
+      u.role,
+      u.status,
+      u.penalty_until,
+      u.created_at,
+      s.id AS store_id,
+      s.store_name,
+      s.approval_status AS store_approval_status,
+      COALESCE(pen_stats.active_violations_30d, 0) AS active_violations_30d,
+      COALESCE(ord_stats.completed_orders, 0) AS completed_orders,
+      COALESCE(ord_stats.total_saved_kg, 0) AS total_saved_kg
+    FROM users u
+    LEFT JOIN stores s ON s.owner_user_id = u.id
+    LEFT JOIN (
+      SELECT customer_id, COUNT(*) AS active_violations_30d
+      FROM penalty_logs
+      WHERE status = 'ACTIVE' AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+      GROUP BY customer_id
+    ) pen_stats ON pen_stats.customer_id = u.id
+    LEFT JOIN (
+      SELECT
+        customer_id,
+        SUM(CASE WHEN order_status = 'COMPLETED' THEN 1 ELSE 0 END) AS completed_orders,
+        SUM(CASE WHEN order_status = 'COMPLETED' THEN order_saved_kg ELSE 0 END) AS total_saved_kg
+      FROM orders
+      GROUP BY customer_id
+    ) ord_stats ON ord_stats.customer_id = u.id
+    ${whereClause}
+    ORDER BY FIELD(u.role, 'ADMIN', 'MERCHANT', 'CUSTOMER'), u.created_at DESC, u.id DESC
+  `;
+  return query(sql, params);
+}
+
+async function findUserById(userId) {
+  const rows = await query(
+    `SELECT id, email, full_name, phone, role, status, penalty_until, created_at
+     FROM users
+     WHERE id = ?
+     LIMIT 1`,
+    [userId]
+  );
+  return rows[0] || null;
+}
+
+async function updateUserStatus(userId, status) {
+  await query('UPDATE users SET status = ? WHERE id = ?', [status, userId]);
+  return findUserById(userId);
+}
+
 module.exports = {
   getUsersByRole,
   getLockedCustomersCount,
@@ -401,4 +578,12 @@ module.exports = {
   markPenaltyWaivedInTx,
   countActiveViolationsLast30DaysInTx,
   clearUserPenaltyUntilInTx,
+  getPlatformDailyTrends,
+  getCategoryRescueBreakdown,
+  findReviews,
+  findReviewByIdJoined,
+  updateReviewStatus,
+  findUsers,
+  findUserById,
+  updateUserStatus,
 };

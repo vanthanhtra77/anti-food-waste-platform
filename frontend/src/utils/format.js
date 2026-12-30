@@ -173,13 +173,14 @@ export function evaluateCancellationPenalty(slotEndTime, nowMs = getServerNowMs(
 
 function floorMarkdownPrice(rawPrice, baseDiscountPrice) {
   if (baseDiscountPrice <= 0) return 0;
-  if (baseDiscountPrice <= 1000) {
-    const step500 = Math.floor(rawPrice / 500) * 500;
-    const candidate = step500 > 0 ? step500 : Math.floor(rawPrice);
-    return Math.max(0, Math.min(baseDiscountPrice, candidate));
+  let rounded;
+  if (baseDiscountPrice >= 1000) {
+    const floored = Math.floor(rawPrice / 1000) * 1000;
+    rounded = Math.max(Math.min(1000, baseDiscountPrice), floored);
+  } else {
+    rounded = Math.max(1, Math.floor(rawPrice));
   }
-  const floored = Math.floor(rawPrice / 1000) * 1000;
-  return Math.min(baseDiscountPrice, Math.max(1000, floored));
+  return Math.min(baseDiscountPrice, rounded);
 }
 
 /**
@@ -271,6 +272,40 @@ export function computeLiveRescuePricing(product, nowMs = getServerNowMs()) {
     max_quantity_per_order: isFreeRescue ? 2 : 5,
     remaining_seconds: remainingSeconds,
   };
+}
+
+const FALLBACK_FOOD_SVG = [
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300">',
+  '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">',
+  '<stop offset="0%" stop-color="#ecfdf5"/>',
+  '<stop offset="100%" stop-color="#d1fae5"/>',
+  '</linearGradient></defs>',
+  '<rect width="400" height="300" fill="url(#bg)"/>',
+  '<circle cx="200" cy="150" r="72" fill="#ffffff" fill-opacity="0.88"/>',
+  '<circle cx="200" cy="150" r="56" fill="#a7f3d0" fill-opacity="0.45"/>',
+  '<path d="M168 172 A32 32 0 0 1 232 172 Z" fill="#059669"/>',
+  '<path d="M177 166 A24 24 0 0 1 194 148" fill="none" stroke="#d1fae5" stroke-width="3.5" stroke-linecap="round"/>',
+  '<rect x="160" y="176" width="80" height="8" rx="4" fill="#047857"/>',
+  '<circle cx="200" cy="136" r="4.5" fill="#047857"/>',
+  '<path d="M202 133 C204 121 215 115 225 117 C223 128 214 135 202 133 Z" fill="#10b981"/>',
+  '</svg>',
+].join('');
+
+export const FALLBACK_FOOD_IMAGE_DATA_URI = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+  FALLBACK_FOOD_SVG
+)}`;
+
+/**
+ * Replaces broken remote food images (e.g. offline mode) with an inline SVG data URI
+ * and guards against recursive onError loops.
+ */
+export function handleFoodImageError(e) {
+  const img = e?.currentTarget;
+  if (!img) return;
+  img.onerror = null;
+  if (img.src !== FALLBACK_FOOD_IMAGE_DATA_URI) {
+    img.src = FALLBACK_FOOD_IMAGE_DATA_URI;
+  }
 }
 
 /**

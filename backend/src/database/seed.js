@@ -194,20 +194,20 @@ async function seedDatabase() {
         'placeholder_hash_10', DATE_SUB(NOW(), INTERVAL 5 DAY), 'EXPIRED', 'VOIDED',
         'Quá hạn 15 phút sau khung giờ hẹn không đến nhận', DATE_SUB(NOW(), INTERVAL 5 DAY), NULL),
        (11, 'ORD-26120111', 7, 1, 1, 1, 4, 15000.00, 60000.00, 1.40,
-        'placeholder_hash_11', DATE_SUB(NOW(), INTERVAL 1 DAY), 'COMPLETED', 'PAID_AT_STORE',
-        NULL, DATE_SUB(NOW(), INTERVAL 26 HOUR), DATE_SUB(NOW(), INTERVAL 25 HOUR)),
+        'placeholder_hash_11', DATE_SUB(NOW(), INTERVAL 5 DAY), 'COMPLETED', 'PAID_AT_STORE',
+        NULL, DATE_SUB(NOW(), INTERVAL 122 HOUR), DATE_SUB(NOW(), INTERVAL 120 HOUR)),
        (12, 'ORD-26120112', 8, 3, 5, 5, 4, 45000.00, 180000.00, 4.00,
-        'placeholder_hash_12', DATE_SUB(NOW(), INTERVAL 1 DAY), 'COMPLETED', 'PAID_AT_STORE',
-        NULL, DATE_SUB(NOW(), INTERVAL 20 HOUR), DATE_SUB(NOW(), INTERVAL 19 HOUR)),
+        'placeholder_hash_12', DATE_SUB(NOW(), INTERVAL 4 DAY), 'COMPLETED', 'PAID_AT_STORE',
+        NULL, DATE_SUB(NOW(), INTERVAL 98 HOUR), DATE_SUB(NOW(), INTERVAL 96 HOUR)),
        (13, 'ORD-26120113', 9, 4, 6, 6, 3, 22000.00, 66000.00, 2.85,
-        'placeholder_hash_13', DATE_SUB(NOW(), INTERVAL 18 HOUR), 'COMPLETED', 'PAID_AT_STORE',
-        NULL, DATE_SUB(NOW(), INTERVAL 20 HOUR), DATE_SUB(NOW(), INTERVAL 19 HOUR)),
+        'placeholder_hash_13', DATE_SUB(NOW(), INTERVAL 3 DAY), 'COMPLETED', 'PAID_AT_STORE',
+        NULL, DATE_SUB(NOW(), INTERVAL 74 HOUR), DATE_SUB(NOW(), INTERVAL 72 HOUR)),
        (14, 'ORD-26120114', 7, 4, 6, 6, 3, 22000.00, 66000.00, 2.85,
-        'placeholder_hash_14', DATE_SUB(NOW(), INTERVAL 15 HOUR), 'COMPLETED', 'PAID_AT_STORE',
-        NULL, DATE_SUB(NOW(), INTERVAL 17 HOUR), DATE_SUB(NOW(), INTERVAL 16 HOUR)),
+        'placeholder_hash_14', DATE_SUB(NOW(), INTERVAL 2 DAY), 'COMPLETED', 'PAID_AT_STORE',
+        NULL, DATE_SUB(NOW(), INTERVAL 50 HOUR), DATE_SUB(NOW(), INTERVAL 48 HOUR)),
        (15, 'ORD-26120115', 8, 1, 9, 1, 2, 0.00, 0.00, 0.60,
-        'placeholder_hash_15', DATE_SUB(NOW(), INTERVAL 6 HOUR), 'COMPLETED', 'PAID_AT_STORE',
-        NULL, DATE_SUB(NOW(), INTERVAL 8 HOUR), DATE_SUB(NOW(), INTERVAL 7 HOUR))`
+        'placeholder_hash_15', DATE_SUB(NOW(), INTERVAL 1 DAY), 'COMPLETED', 'PAID_AT_STORE',
+        NULL, DATE_SUB(NOW(), INTERVAL 26 HOUR), DATE_SUB(NOW(), INTERVAL 24 HOUR))`
     );
 
     await conn.query(

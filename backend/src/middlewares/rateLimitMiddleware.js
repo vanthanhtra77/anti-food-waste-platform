@@ -121,9 +121,17 @@ const reserveRateLimiter = createRateLimiter({
   message: 'Bạn đang đặt giữ đơn hàng quá nhanh. Vui lòng chờ giây lát rồi thử lại.',
 });
 
+const assistantRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  maxRequests: 25,
+  keyPrefix: 'assistant_chat',
+  message: 'Bạn đang nhắn tin với EcoBot quá nhanh. Vui lòng chờ vài giây rồi thử lại nhé.',
+});
+
 module.exports = {
   createRateLimiter,
   loginRateLimiter,
   registerRateLimiter,
   reserveRateLimiter,
+  assistantRateLimiter,
 };

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Banknote,
   Boxes,
   CalendarClock,
@@ -12,6 +13,8 @@ import {
   QrCode,
   Recycle,
   RefreshCw,
+  Settings,
+  Star,
   Store,
 } from 'lucide-react';
 import { discoveryApi, merchantApi } from '../api/endpoints';
@@ -20,41 +23,67 @@ import CheckInScannerTab from '../components/merchant/CheckInScannerTab';
 import InventoryTab from '../components/merchant/InventoryTab';
 import SlotsTab from '../components/merchant/SlotsTab';
 import StoreOrdersTab from '../components/merchant/StoreOrdersTab';
-import { formatCurrency, formatTimeHM, formatWeightKg, STORE_APPROVAL_META } from '../utils/format';
+import StoreReviewsTab from '../components/merchant/StoreReviewsTab';
+import StoreSettingsModal from '../components/merchant/StoreSettingsModal';
+import RescueTrendCharts from '../components/analytics/RescueTrendCharts';
+import { downloadCsv } from '../utils/exportCsv';
+import {
+  formatCurrency,
+  formatDateTimeVN,
+  formatTimeHM,
+  formatWeightKg,
+  ORDER_STATUS_META,
+  STORE_APPROVAL_META,
+} from '../utils/format';
 
 const MERCHANT_TABS = [
   { id: 'scanner', label: 'Quét QR giao nhận', Icon: QrCode },
   { id: 'inventory', label: 'Kho hàng & Giải cứu 0đ', Icon: Boxes },
   { id: 'slots', label: 'Khung giờ nhận hàng', Icon: CalendarClock },
   { id: 'orders', label: 'Đơn hàng tại quầy', Icon: ClipboardList },
+  { id: 'reviews', label: 'Đánh giá từ khách', Icon: Star },
 ];
 
 export default function MerchantPosPage() {
   const toast = useToast();
   const [activeTab, setActiveTab] = useState('scanner');
   const [loading, setLoading] = useState(true);
+  const [showStoreSettings, setShowStoreSettings] = useState(false);
 
   const [dashboard, setDashboard] = useState(null);
   const [orders, setOrders] = useState([]);
   const [products, setProducts] = useState([]);
   const [slots, setSlots] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [reviewsData, setReviewsData] = useState({
+    items: [],
+    review_count: 0,
+    avg_rating: null,
+    rating_distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+  });
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [dashRes, ordRes, prodRes, slotRes, catRes] = await Promise.all([
+      const [dashRes, ordRes, prodRes, slotRes, catRes, revRes] = await Promise.all([
         merchantApi.getDashboard(),
         merchantApi.getOrders(),
         merchantApi.getProducts(),
         merchantApi.getSlots(),
         discoveryApi.getCategories().catch(() => []),
+        merchantApi.getReviews().catch(() => ({
+          items: [],
+          review_count: 0,
+          avg_rating: null,
+          rating_distribution: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+        })),
       ]);
       setDashboard(dashRes);
       setOrders(ordRes || []);
       setProducts(prodRes || []);
       setSlots(slotRes || []);
       setCategories(catRes || []);
+      setReviewsData(revRes);
     } catch (err) {
       toast.error(err);
     } finally {
@@ -64,6 +93,13 @@ export default function MerchantPosPage() {
 
   useEffect(() => {
     loadAll();
+  }, [loadAll]);
+
+  // Refresh merchant dashboard & inventory when EcoBot triggers a 1-click 0đ conversion
+  useEffect(() => {
+    const handleMerchantChanged = () => loadAll();
+    window.addEventListener('ecorescue:merchant-changed', handleMerchantChanged);
+    return () => window.removeEventListener('ecorescue:merchant-changed', handleMerchantChanged);
   }, [loadAll]);
 
   const store = dashboard?.store;
@@ -99,6 +135,33 @@ export default function MerchantPosPage() {
         : null;
 
   const storeMeta = STORE_APPROVAL_META[store?.approval_status] || STORE_APPROVAL_META.APPROVED;
+
+  const handleExportMerchantCsv = () => {
+    const headers = [
+      'Mã đơn',
+      'Khách hàng',
+      'SĐT',
+      'Sản phẩm',
+      'Số lượng',
+      'Tổng tiền (VNĐ)',
+      'Khối lượng cứu (kg)',
+      'Trạng thái',
+      'Thời gian đặt',
+    ];
+    const rows = orders.map((o) => [
+      o.order_code,
+      o.customer_name || '',
+      o.customer_phone || '',
+      o.product_name,
+      o.quantity,
+      o.total_amount,
+      o.order_saved_kg,
+      ORDER_STATUS_META[o.order_status]?.label || o.order_status,
+      formatDateTimeVN(o.created_at),
+    ]);
+    downloadCsv(`ecorescue-cua-hang-${store?.id || 'pos'}-don-hang.csv`, headers, rows);
+    toast.success(`Đã xuất báo cáo CSV gồm ${rows.length} đơn hàng tại quầy.`);
+  };
 
   if (!dashboard && loading) {
     return (
@@ -167,15 +230,44 @@ export default function MerchantPosPage() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={loadAll}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-200 transition hover:bg-slate-700"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Làm mới dữ liệu quầy</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {store && (
+              <button
+                type="button"
+                onClick={() => setShowStoreSettings(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/25"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                <span>Cài đặt cửa hàng</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={loadAll}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold text-slate-200 transition hover:bg-slate-700"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Làm mới dữ liệu quầy</span>
+            </button>
+          </div>
         </div>
+
+        {/* Store Approval Notice Banner when not yet APPROVED */}
+        {store?.approval_status && store.approval_status !== 'APPROVED' && (
+          <div className="mt-4 flex items-start gap-3 rounded-2xl border border-amber-400/40 bg-amber-500/15 p-4 text-xs text-amber-100">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+            <div className="space-y-1">
+              <p className="font-extrabold text-amber-200">
+                Cửa hàng hiện ở trạng thái: {storeMeta.label}
+              </p>
+              <p className="leading-relaxed text-amber-100/90">
+                Trong khi chờ Quản trị viên phê duyệt hồ sơ ATVSTP, các thao tác đăng bán món mới,
+                tạo khung giờ và bàn giao đơn sẽ tạm khóa. Bạn vẫn có thể cập nhật thông tin địa
+                chỉ, giờ hoạt động và hồ sơ chứng nhận trong mục &ldquo;Cài đặt cửa hàng&rdquo;.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Top Live KPI Strip */}
         <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -253,6 +345,16 @@ export default function MerchantPosPage() {
         </div>
       </section>
 
+      {/* 7-Day Trend Chart & Stock Ratio */}
+      <RescueTrendCharts
+        title="Biểu đồ giải cứu 7 ngày gần nhất tại Cửa hàng"
+        subtitle="Theo dõi khối lượng thực phẩm giải cứu, doanh thu thu hồi và số đơn hoàn tất theo ngày"
+        dailyTrends={dashboard?.daily_trends || []}
+        stockBreakdown={stockSummary}
+        onExportCsv={handleExportMerchantCsv}
+        exportLabel="Xuất CSV đơn hàng"
+      />
+
       {/* POS Navigation Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
         {MERCHANT_TABS.map(({ id, label, Icon }) => {
@@ -296,6 +398,16 @@ export default function MerchantPosPage() {
       {activeTab === 'slots' && <SlotsTab slots={slots} onChanged={loadAll} />}
 
       {activeTab === 'orders' && <StoreOrdersTab orders={orders} onChanged={loadAll} />}
+
+      {activeTab === 'reviews' && <StoreReviewsTab reviewsData={reviewsData} />}
+
+      {showStoreSettings && store && (
+        <StoreSettingsModal
+          store={store}
+          onClose={() => setShowStoreSettings(false)}
+          onSaved={loadAll}
+        />
+      )}
     </div>
   );
 }

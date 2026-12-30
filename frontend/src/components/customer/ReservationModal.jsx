@@ -34,6 +34,7 @@ import {
   formatTimeHM,
   formatWeightKg,
   getProductImage,
+  handleFoodImageError,
   parseDateMs,
 } from '../../utils/format';
 
@@ -383,6 +384,7 @@ export default function ReservationModal({ product, onClose, onReserved }) {
             <img
               src={getProductImage(detail)}
               alt={detail.name}
+              onError={handleFoodImageError}
               className="h-20 w-20 shrink-0 rounded-xl object-cover"
             />
             <div className="min-w-0 flex-1">
@@ -495,6 +497,52 @@ export default function ReservationModal({ product, onClose, onReserved }) {
                   Cứu {formatWeightKg(savedKg)} · Giảm {(savedKg * 2.5).toFixed(2)} kg CO₂e
                 </span>
               </div>
+
+              {Array.isArray(detail.reviews?.recent) && detail.reviews.recent.length > 0 && (
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                      <span>
+                        Nhận xét gần đây về cửa hàng (
+                        {detail.reviews.review_count || detail.reviews.recent.length})
+                      </span>
+                    </div>
+                    {detail.reviews.avg_rating !== null &&
+                      detail.reviews.avg_rating !== undefined && (
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-extrabold text-amber-800">
+                          {Number(detail.reviews.avg_rating).toFixed(1)} / 5.0
+                        </span>
+                      )}
+                  </div>
+                  <div className="max-h-36 space-y-2 overflow-y-auto pr-1">
+                    {detail.reviews.recent.slice(0, 3).map((rev) => (
+                      <div
+                        key={rev.id}
+                        className="rounded-xl border border-slate-100 bg-slate-50/80 p-2.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-800">{rev.customer_name}</span>
+                          <div className="flex items-center gap-1">
+                            <span className="inline-flex items-center gap-0.5 font-extrabold text-amber-600">
+                              <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                              {rev.rating}
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              · {formatDateTimeVN(rev.created_at)}
+                            </span>
+                          </div>
+                        </div>
+                        {rev.comment && (
+                          <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+                            &ldquo;{rev.comment}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

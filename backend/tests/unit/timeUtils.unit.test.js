@@ -8,6 +8,7 @@ const {
   addDays,
   getServerClockInfo,
   calculateClockSkewMs,
+  buildDailyTrendWindow,
 } = require('../../src/utils/timeUtils');
 
 describe('Unit Tests — timeUtils (MySQL DateTime, ISO-8601 UTC & Clock Skew)', () => {
@@ -69,5 +70,46 @@ describe('Unit Tests — timeUtils (MySQL DateTime, ISO-8601 UTC & Clock Skew)',
     } finally {
       nowSpy.mockRestore();
     }
+  });
+
+  test('TC-UT-14: buildDailyTrendWindow điền đầy đủ chuỗi 7 ngày GMT+7 không bị trống ngày và tính đúng CO2e', () => {
+    const refDate = new Date('2026-12-29T10:00:00+07:00');
+    const series = buildDailyTrendWindow(
+      [
+        {
+          trend_date: '2026-12-27',
+          completed_orders: 2,
+          free_rescue_orders: 1,
+          saved_kg: 1.5,
+          cod_revenue: 35000,
+        },
+        {
+          trend_date: '2026-12-29',
+          completed_orders: 1,
+          free_rescue_orders: 0,
+          saved_kg: 0.4,
+          cod_revenue: 20000,
+        },
+      ],
+      7,
+      refDate
+    );
+
+    expect(series).toHaveLength(7);
+    expect(series[0].date).toBe('2026-12-23');
+    expect(series[0].label).toBe('23/12');
+    expect(series[0].completed_orders).toBe(0);
+    expect(series[0].saved_kg).toBe(0);
+
+    const dec27 = series.find((d) => d.date === '2026-12-27');
+    expect(dec27.completed_orders).toBe(2);
+    expect(dec27.free_rescue_orders).toBe(1);
+    expect(dec27.saved_kg).toBe(1.5);
+    expect(dec27.co2_saved_kg).toBe(3.75);
+    expect(dec27.cod_revenue).toBe(35000);
+
+    expect(series[6].date).toBe('2026-12-29');
+    expect(series[6].label).toBe('29/12');
+    expect(series[6].co2_saved_kg).toBe(1);
   });
 });
